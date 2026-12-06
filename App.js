@@ -1,5 +1,6 @@
 import WebRTCClient from "./webrtc";
 import DataLogScreen from "./DataLogScreen";
+import BC832Diagnostic from "./BC832Diagnostic";
 import{useState,useRef,useEffect,useCallback}from'react';
 import{AsyncStorage}from'react-native';
 import{View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,StatusBar,NativeModules,NativeEventEmitter,Platform,AppState}from'react-native';
@@ -67,6 +68,8 @@ await new Promise(r=>setTimeout(r,200));
 export default function App(){
 // DATA_LOG_INTEGRATION_V1
 const[dataLogOpen,setDataLogOpen]=useState(false);
+const[bc832Open,setBc832Open]=useState(false);
+const[bc832Connection,setBc832Connection]=useState('Deconectat');
 const dataLogSession=useRef(
   Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)
 );
@@ -787,6 +790,40 @@ return(
 <View style={[s.statusDot,{width:16,height:16,borderRadius:8,marginRight:8,backgroundColor:remoteCardOk?C.c3:C.c4}]}/>
 <Text style={[s.statusTxt,{fontSize:18,color:remoteCardOk?C.c3:C.c4}]}>{remoteCardOk?'CARD B ✅':'CARD B ❌'}</Text>
 </View>) }
+{mode==='B'&&(
+  <View style={[
+    s.statusBar,
+    {justifyContent:'center',paddingVertical:10}
+  ]}>
+    <Text style={[
+      s.statusTxt,
+      {
+        fontSize:14,
+        color:bc832Connection==='Conectat'
+          ? C.c3
+          : bc832Connection.includes('...')
+            ? '#FFB020'
+            : C.c4
+      }
+    ]}>
+      {'BLUETOOTH: '+bc832Connection.toUpperCase()}
+    </Text>
+  </View>
+)}
+{mode==='B'&&(
+  <View style={{
+    display:bc832Open?'flex':'none',
+    position:'absolute',
+    top:0,bottom:0,left:0,right:0,
+    zIndex:110,
+    backgroundColor:C.bg0
+  }}>
+    <BC832Diagnostic
+      onClose={()=>setBc832Open(false)}
+      onConnectionChange={setBc832Connection}
+    />
+  </View>
+)}
 {dataLogOpen&&(
   <View style={{
     position:'absolute',top:0,bottom:0,left:0,right:0,
@@ -831,6 +868,16 @@ disabled={st!=='connected'}>
 ))}
 </View>
 </View>
+{mode==='B'&&(
+  <TouchableOpacity
+    style={[s.manualBtn,{borderColor:C.c5,marginTop:14}]}
+    onPress={()=>setBc832Open(true)}
+  >
+    <Text style={[s.manualBtnTxt,{color:C.c5}]}>
+      BC832 — BLUETOOTH
+    </Text>
+  </TouchableOpacity>
+)}
 <TouchableOpacity
   style={[s.manualBtn,{borderColor:C.c1,marginTop:14}]}
   onPress={()=>setDataLogOpen(true)}
