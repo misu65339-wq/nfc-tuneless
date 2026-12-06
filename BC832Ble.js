@@ -119,7 +119,7 @@ export async function connectBC832(deviceId) {
   try {
     let device = await manager.connectToDevice(
       deviceId,
-      { timeout: 15000 }
+      {}
     );
 
     device = await device.discoverAllServicesAndCharacteristics();
