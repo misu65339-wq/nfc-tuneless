@@ -70,6 +70,8 @@ export default function App(){
 const[dataLogOpen,setDataLogOpen]=useState(false);
 const[bc832Open,setBc832Open]=useState(false);
 const[bc832Connection,setBc832Connection]=useState('Deconectat');
+const[bc832ReaderStatus,setBc832ReaderStatus]=useState(null);
+const bc832CardDetected=bc832Connection==='Conectat' && bc832ReaderStatus?.code===0x06;
 const dataLogSession=useRef(
   Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)
 );
@@ -821,6 +823,7 @@ return(
     <BC832Diagnostic
       onClose={()=>setBc832Open(false)}
       onConnectionChange={setBc832Connection}
+      onReaderStatusChange={setBc832ReaderStatus}
     />
   </View>
 )}
@@ -833,13 +836,13 @@ return(
   </View>
 )}
 <ScrollView contentContainerStyle={s.pg}>
-<View style={[s.statusCard,{borderColor:mode==='A'?(hceActive?C.c3:C.c4):(cardOk?C.c3:C.t3)}]}>
-<Text style={s.statusIcon}>{mode==='A'?(hceActive?'✅':'⏳'):(cardOk?'✅':'⏳')}</Text>
-<Text style={[s.statusMain,{color:mode==='A'?(hceActive?C.c3:C.t2):(cardOk?C.c3:C.t2)}]}>
-{mode==='A'?(hceActive?'EMULATOR ACTIV':'PORNIRE...'):(cardOk?'CARD CONECTAT':'AȘTEAPTĂ CARD...')}
+<View style={[s.statusCard,{borderColor:mode==='A'?(hceActive?C.c3:C.c4):((cardOk||bc832CardDetected)?C.c3:C.t3)}]}>
+<Text style={s.statusIcon}>{mode==='A'?(hceActive?'✅':'⏳'):((cardOk||bc832CardDetected)?'✅':'⏳')}</Text>
+<Text style={[s.statusMain,{color:mode==='A'?(hceActive?C.c3:C.t2):((cardOk||bc832CardDetected)?C.c3:C.t2)}]}>
+{mode==='A'?(hceActive?'EMULATOR ACTIV':'PORNIRE...'):((cardOk||bc832CardDetected)?'CARD CONECTAT':'AȘTEAPTĂ CARD...')}
 </Text>
 <Text style={s.statusSub}>
-{mode==='A'?(hceActive?'Apropie de POS/ATM':'Se configurează...'):(cardOk?'Relay activ - nu mișca cardul':'Apropie cardul de telefon')}
+{mode==='A'?(hceActive?'Apropie de POS/ATM':'Se configurează...'):(cardOk?'Relay activ - nu mișca cardul':bc832CardDetected?'Card detectat prin Bluetooth':'Apropie cardul de telefon')}
 </Text>
 </View>
 <TouchableOpacity

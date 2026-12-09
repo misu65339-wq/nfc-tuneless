@@ -18,7 +18,7 @@ import {
   ScrollView,
 } from 'react-native';
 
-export default function BC832Diagnostic({ onClose, onConnectionChange }) {
+export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderStatusChange }) {
   const [connection, setConnection] = useState('Deconectat');
   const [readerStatus, setReaderStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,12 @@ export default function BC832Diagnostic({ onClose, onConnectionChange }) {
     }
   }, [connection, onConnectionChange]);
 
+
+  useEffect(() => {
+    if (onReaderStatusChange) {
+      onReaderStatusChange(readerStatus);
+    }
+  }, [readerStatus, onReaderStatusChange]);
 
   function clearSubscriptions() {
     if (eventRef.current) {
