@@ -1,3 +1,4 @@
+import NfcSourceSelector from './NfcSourceSelector';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   scanBC832,
@@ -19,6 +20,7 @@ import {
 } from 'react-native';
 
 export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderStatusChange }) {
+  const [nfcSource, setNfcSource] = useState('external');
   const [connection, setConnection] = useState('Deconectat');
   const [readerStatus, setReaderStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -140,6 +142,7 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
 
   return (
     <ScrollView style={styles.root}>
+      <NfcSourceSelector source={nfcSource} onChange={setNfcSource} />
       <TouchableOpacity onPress={onClose}>
         <Text style={styles.back}>← ÎNAPOI</Text>
       </TouchableOpacity>
