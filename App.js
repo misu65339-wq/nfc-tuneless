@@ -701,7 +701,7 @@ return(
 <SafeAreaView style={s.root}>
 <StatusBar barStyle="light-content" backgroundColor={C.bg1}/>
 <View style={s.center}>
-<Text style={s.title}>NFC TUNELESS</Text>
+<Text style={s.title}>NFC Lab</Text>
 <Text style={s.subtitle}>ACTIVARE NECESARĂ</Text>
 
 <TextInput
@@ -743,19 +743,15 @@ return(
 <SafeAreaView style={s.root}>
 <StatusBar barStyle="light-content" backgroundColor={C.bg1}/>
 <View style={s.center}>
-<Text style={s.title}>NFC TUNELESS</Text>
-<Text style={s.subtitle}>Selectează rolul acestui telefon</Text>
+<Text style={s.title}>NFC Lab</Text>
 <TouchableOpacity style={[s.roleCard,{borderColor:C.c1}]} onPress={()=>{setMode('A');try{AsyncStorage.setItem('role','A');}catch(e){}}}>
 <Text style={s.roleIcon}>📱</Text>
-<Text style={[s.roleTitle,{color:C.c1}]}>TELEFON A</Text>
+<Text style={[s.roleTitle,{color:C.c1}]}>A – Emulare</Text>
 <Text style={s.roleDesc}>Lângă POS / ATM</Text>
-<Text style={s.roleDesc2}>Emulează cardul automat</Text>
 </TouchableOpacity>
 <TouchableOpacity style={[s.roleCard,{borderColor:C.c3,marginTop:20}]} onPress={()=>{setMode('B');try{AsyncStorage.setItem('role','B');}catch(e){}}}>
-<Text style={s.roleIcon}>💳</Text>
-<Text style={[s.roleTitle,{color:C.c3}]}>TELEFON B</Text>
+<Text style={[s.roleTitle,{color:C.c3}]}>B – Citire</Text>
 <Text style={s.roleDesc}>Lângă cardul fizic</Text>
-<Text style={s.roleDesc2}>Conectează cardul automat</Text>
 </TouchableOpacity>
 </View>
 </SafeAreaView>
@@ -767,7 +763,7 @@ return(
 <StatusBar barStyle="light-content" backgroundColor={C.bg1}/>
 <View style={s.header}>
 <View>
-<Text style={s.title2}>TELEFON {mode}</Text>
+<Text style={s.title2}>{mode}</Text>
 <Text style={[s.stText,{color:stC}]}>{st==='connected'?'CONECTAT':st==='connecting'?'CONECTARE...':'DECONECTAT'}</Text>
 </View>
 <View style={s.statsBox}>
@@ -785,7 +781,7 @@ return(
 <Text style={[s.statusTxt,{color:nfcOk?C.c3:C.c4}]}>NFC</Text>
 <View style={{width:1,height:16,backgroundColor:C.b1,marginHorizontal:12}}/>
 <View style={[s.statusDot,{backgroundColor:otherConnected?C.c3:C.c4}]}/>
-<Text style={[s.statusTxt,{color:otherConnected?C.c3:C.c4}]}>{mode==='A'?'TEL B':'TEL A'} {otherConnected?'✅':'❌'}</Text>
+<Text style={[s.statusTxt,{color:otherConnected?C.c3:C.c4}]}>{mode==='A'?'B':'A'} {otherConnected?'✅':'❌'}</Text>
 </View>
 {mode==='A'&&(
 <View style={[s.statusBar,{justifyContent:'center',paddingVertical:8}]}>
@@ -850,12 +846,12 @@ style={[s.manualBtn,{borderColor:mode==='A'?(hceActive?C.c4:C.c1):(cardOk?C.c4:C
 onPress={mode==='A'?toggleHce:toggleCard}
 disabled={st!=='connected'}>
 <Text style={[s.manualBtnTxt,{color:mode==='A'?(hceActive?C.c4:C.c1):(cardOk?C.c4:C.c3)}]}>
-{mode==='A'?(hceActive?'⏹ OPREȘTE':'▶ PORNEȘTE MANUAL'):(cardOk?'⏹ DECONECTEAZĂ':'💳 CONECTEAZĂ MANUAL')}
+{mode==='A'?(hceActive?'⏹ OPREȘTE':'▶ PORNEȘTE MANUAL'):(cardOk?'DECONECTEAZĂ':'CONECTEAZĂ MANUAL')}
 </Text>
 </TouchableOpacity>
 {!otherConnected&&(
 <View style={s.warning}>
-<Text style={s.warningTxt}>⚠️ {mode==='A'?'Telefonul B':'Telefonul A'} nu e conectat!</Text>
+<Text style={s.warningTxt}>⚠️ {mode==='A'?'B':'A'} – DECONECTAT</Text>
 </View>
 )}
 <View style={s.logCard}>
