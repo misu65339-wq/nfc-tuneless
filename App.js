@@ -747,7 +747,7 @@ return(
 <TouchableOpacity style={[s.roleCard,{borderColor:C.c1}]} onPress={()=>{setMode('A');try{AsyncStorage.setItem('role','A');}catch(e){}}}>
 <Text style={s.roleIcon}>📱</Text>
 <Text style={[s.roleTitle,{color:C.c1}]}>A – Emulare</Text>
-<Text style={s.roleDesc}>Lângă POS / ATM</Text>
+<Text style={s.roleDesc}>Lângă Cititor</Text>
 </TouchableOpacity>
 <TouchableOpacity style={[s.roleCard,{borderColor:C.c3,marginTop:20}]} onPress={()=>{setMode('B');try{AsyncStorage.setItem('role','B');}catch(e){}}}>
 <Text style={[s.roleTitle,{color:C.c3}]}>B – Citire</Text>
@@ -838,7 +838,7 @@ return(
 {mode==='A'?(hceActive?'EMULATOR ACTIV':'PORNIRE...'):((cardOk||bc832CardDetected)?'CARD CONECTAT':'AȘTEAPTĂ CARD...')}
 </Text>
 <Text style={s.statusSub}>
-{mode==='A'?(hceActive?'Apropie de POS/ATM':'Se configurează...'):(cardOk?'Relay activ - nu mișca cardul':bc832CardDetected?'Card detectat prin Bluetooth':'Apropie cardul de telefon')}
+{mode==='A'?(hceActive?'Apropie de Cititor':'Se configurează...'):(cardOk?'Relay activ - nu mișca cardul':bc832CardDetected?'Card detectat prin Bluetooth':'Apropie cardul de telefon')}
 </Text>
 </View>
 <TouchableOpacity
