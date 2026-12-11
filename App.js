@@ -743,15 +743,11 @@ return(
 <SafeAreaView style={s.root}>
 <StatusBar barStyle="light-content" backgroundColor={C.bg1}/>
 <View style={s.center}>
-<Text style={s.title}>NFC Lab</Text>
 <TouchableOpacity style={[s.roleCard,{borderColor:C.c1}]} onPress={()=>{setMode('A');try{AsyncStorage.setItem('role','A');}catch(e){}}}>
-<Text style={s.roleIcon}>📱</Text>
-<Text style={[s.roleTitle,{color:C.c1}]}>A – Emulare</Text>
-<Text style={s.roleDesc}>Lângă Cititor</Text>
+<Text style={[s.roleTitle,{color:C.c1}]}>A</Text>
 </TouchableOpacity>
 <TouchableOpacity style={[s.roleCard,{borderColor:C.c3,marginTop:20}]} onPress={()=>{setMode('B');try{AsyncStorage.setItem('role','B');}catch(e){}}}>
-<Text style={[s.roleTitle,{color:C.c3}]}>B – Citire</Text>
-<Text style={s.roleDesc}>Lângă cardul fizic</Text>
+<Text style={[s.roleTitle,{color:C.c3}]}>B</Text>
 </TouchableOpacity>
 </View>
 </SafeAreaView>
