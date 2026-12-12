@@ -2,7 +2,6 @@ import WebRTCClient from "./webrtc";
 import DataLogScreen from "./DataLogScreen";
 import BC832Diagnostic from "./BC832Diagnostic";
 import { createBC832Transport, createBC832Sink, pushBC832Event, BC832_EVENT } from "./BC832Transport";
-import { readBC832Status } from "./BC832Ble";
 import{useState,useRef,useEffect,useCallback}from'react';
 import{AsyncStorage}from'react-native';
 import{View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,StatusBar,NativeModules,NativeEventEmitter,Platform,AppState}from'react-native';
@@ -296,13 +295,6 @@ if(nfcSourceRef.current==='external'){
     if(apduBusyRef.current||keepAliveBusyRef.current)return;
     keepAliveBusyRef.current=true;
     try{
-      const status=await readBC832Status(bc832DeviceRef.current);
-      if(
-        status.code===0x07||status.code===0x0B||
-        status.code===0x13||status.code===0x0C
-      ){
-        throw new Error('Card absent ('+status.hex+')');
-      }
       await activeTransceive(hB('0084000004'));
     }catch(e){
       clearInterval(keepAliveRef.current);keepAliveRef.current=null;

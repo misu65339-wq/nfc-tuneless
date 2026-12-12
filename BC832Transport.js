@@ -77,27 +77,33 @@ export function createBC832Transport({ device, sink, technology }) {
   let activeTech = null;
 
   async function waitCardOn(tech) {
+    // 0x06 poate ramane lipit de la incercarea anterioara.
+    sink.last = null;
+
     await startBC832Session(device, tech);
 
-    // Acceptam tehnologia doar dupa ce sesiunea ajunge la APDU_READY.
+    // Card detectat (0x06) e suficient; 0x10 se asteapta doar la APDU.
     try {
-      if (sink.last !== BC832_EVENT.APDU_READY) {
-        await waitForEvent(
-          sink,
-          [
-            BC832_EVENT.APDU_READY,
-            BC832_EVENT.CARD_ABSENT,
-            BC832_EVENT.CARD_INCOMPATIBLE,
-            BC832_EVENT.CANCELED,
-          ],
-          READY_TIMEOUT,
-          'APDU_READY pe NFC-' + tech
-        );
-      }
+      await waitForEvent(
+        sink,
+        [
+          BC832_EVENT.CARD_DETECTED,
+          BC832_EVENT.APDU_READY,
+          BC832_EVENT.CARD_ABSENT,
+          BC832_EVENT.CARD_INCOMPATIBLE,
+          BC832_EVENT.CANCELED,
+        ],
+        READY_TIMEOUT,
+        'CARD_DETECTED pe NFC-' + tech
+      );
 
-      if (sink.last !== BC832_EVENT.APDU_READY) {
+      if (
+        sink.last !== BC832_EVENT.CARD_DETECTED &&
+        sink.last !== BC832_EVENT.APDU_READY
+      ) {
         throw new Error('Tehnologie NFC-' + tech + ' nepotrivita');
       }
+
       activeTech = tech;
       return tech;
     } catch (_) {
@@ -176,13 +182,9 @@ export function createBC832Transport({ device, sink, technology }) {
       const response = await readBC832ApduResponse(device, total);
       await ackBC832Apdu(device);
 
-      // Dupa ACK firmware revine intern la 0x10; confirmam prin STATUS.
-      try {
-        const status = await readBC832Status(device);
-        sink.last = status.code;
-      } catch (_) {
-        sink.last = null;
-      }
+      // ACK-ul readuce firmware-ul in APDU_READY; nu depindem de STATUS,
+      // care poate raporta in continuare 0x06 (card detectat).
+      sink.last = BC832_EVENT.APDU_READY;
 
       return response;
     },
