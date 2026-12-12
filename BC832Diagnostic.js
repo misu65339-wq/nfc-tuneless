@@ -29,6 +29,7 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
   const deviceRef = useRef(null);
   const eventRef = useRef(null);
   const disconnectRef = useRef(null);
+  const retryRef = useRef(0);
 
   useEffect(() => {
     if (onConnectionChange) {
@@ -93,11 +94,22 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
           deviceRef.current = null;
           setReaderStatus(null);
           setConnection('Conexiune pierduta');
+
+          if (retryRef.current < 3) {
+            retryRef.current += 1;
+            setError('Reconectare ' + retryRef.current + '/3...');
+            setTimeout(() => {
+              if (!deviceRef.current && !busy) handleConnect();
+            }, 1500);
+          } else {
+            setError('BC832 nu raspunde. Apasa Conecteaza.');
+          }
         }
       );
 
       if (onDeviceReady) onDeviceReady(device);
 
+      retryRef.current = 0;
       setConnection('Conectat');
       
 

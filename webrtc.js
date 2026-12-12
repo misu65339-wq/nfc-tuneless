@@ -5,10 +5,11 @@ import {
 } from "react-native-webrtc";
 
 export default class WebRTCClient {
-  constructor(sendSignal, onMessage, onStatus = () => {}) {
+  constructor(sendSignal, onMessage, onStatus = () => {}, onChannelOpen = () => {}) {
     this.sendSignal = sendSignal;
     this.onMessage = onMessage;
     this.onStatus = onStatus;
+    this.onChannelOpen = onChannelOpen;
     this.channel = null;
     this.sessionId = null;
     this.pendingIce = [];
@@ -83,6 +84,7 @@ export default class WebRTCClient {
     this.channel.onopen = () => {
       console.log("DataChannel OPEN");
       this.onStatus("WEBRTC_OPEN");
+      this.onChannelOpen();
     };
 
     this.channel.onmessage = event => {

@@ -2,6 +2,7 @@ import WebRTCClient from "./webrtc";
 import DataLogScreen from "./DataLogScreen";
 import BC832Diagnostic from "./BC832Diagnostic";
 import { createBC832Transport, createBC832Sink, pushBC832Event, BC832_EVENT } from "./BC832Transport";
+import { readBC832Status } from "./BC832Ble";
 import{useState,useRef,useEffect,useCallback}from'react';
 import{AsyncStorage}from'react-native';
 import{View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,StatusBar,NativeModules,NativeEventEmitter,Platform,AppState}from'react-native';
@@ -216,6 +217,20 @@ const activeTransceive=useCallback(async(bytes)=>{
   return NfcManager.isoDepHandler.transceive(bytes);
 },[]);
 
+// Retrimite starea cardului cand canalul se deschide (sursa externa)
+const pushCardState=useCallback(()=>{
+  const tag=isoDepRef.current;
+  if(!tag||!readerRelay.current)return;
+  const send=(o)=>{
+    if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(o));
+    else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(o));
+  };
+  if(tag.uid){
+    send({type:'NFC_TAG_READ',uid:tag.id,techTypes:['Nfc'+tag.technology],tagRaw:{id:tag.id,technology:tag.technology}});
+  }
+  send({type:'CARD_STATUS',connected:true});
+},[]);
+
 const onBc832DeviceReady=useCallback((device)=>{
   bc832DeviceRef.current=device;
 },[]);
@@ -271,6 +286,13 @@ if(nfcSourceRef.current==='external'){
     if(apduBusyRef.current||keepAliveBusyRef.current)return;
     keepAliveBusyRef.current=true;
     try{
+      const status=await readBC832Status(bc832DeviceRef.current);
+      if(
+        status.code===0x07||status.code===0x0B||
+        status.code===0x13||status.code===0x0C
+      ){
+        throw new Error('Card absent ('+status.hex+')');
+      }
       await activeTransceive(hB('0084000004'));
     }catch(e){
       clearInterval(keepAliveRef.current);keepAliveRef.current=null;
@@ -490,6 +512,7 @@ const s=new WebSocket(SERVER_URL);
 ws.current=s;
 s.onopen=()=>{
 setSt('connected');
+setTimeout(()=>pushCardState(),300);
 
 rtc.current?.close();
 rtc.current=new WebRTCClient(
@@ -625,7 +648,8 @@ const response={type:'APDU_RELAY_RESPONSE',requestId:m.requestId,apdu:respHex};
     }
     else if(status==='WEBRTC_CHANNEL_RECEIVED'){}
     else {}
-  }
+  },
+  pushCardState
 );
 const r=modeRef.current==='A'?'emulator':'reader';
 s.send(JSON.stringify({type:'REGISTER',role:r,info:{device:`NFC Tuneless ${modeRef.current}`}}));
