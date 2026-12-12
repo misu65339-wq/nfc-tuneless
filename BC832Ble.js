@@ -1,6 +1,6 @@
 import { BleManager } from 'react-native-ble-plx';
 import { PermissionsAndroid, Platform } from 'react-native';
-import { toByteArray } from 'base64-js';
+import { toByteArray, fromByteArray } from 'base64-js';
 
 export const BC832_CONFIG = Object.freeze({
   name: 'BC832',
@@ -8,6 +8,10 @@ export const BC832_CONFIG = Object.freeze({
   status: '35bcd834-796f-4510-82e0-29f952a26132',
   stats: '35bcd836-796f-4510-82e0-29f952a26132',
   event: '35bcd83a-796f-4510-82e0-29f952a26132',
+  uid: '35bcd835-796f-4510-82e0-29f952a26132',
+  apduTx: '35bcd837-796f-4510-82e0-29f952a26132',
+  apduRx: '35bcd838-796f-4510-82e0-29f952a26132',
+  apduInfo: '35bcd839-796f-4510-82e0-29f952a26132',
   mtu: 247,
   scanTimeout: 10000,
 });
@@ -316,4 +320,174 @@ export async function verifyBC832Gatt(device) {
   }
 
   return true;
+}
+
+// Control sesiune NFC externa
+export const BC832_CONTROL_UUID =
+  '35bcd833-796f-4510-82e0-29f952a26132';
+
+export const BC832_COMMAND = Object.freeze({
+  STOP: 0x00,
+  APP_A: 0x0D,
+  APP_B: 0x0E,
+  APP_FINISH: 0x0F,
+});
+
+async function writeBC832Control(device, command) {
+
+  return device.writeCharacteristicWithResponseForService(
+    BC832_CONFIG.service,
+    BC832_CONTROL_UUID,
+    fromByteArray(Uint8Array.of(command))
+  );
+}
+
+export async function startBC832Session(device, technology = 'A') {
+  if (technology !== 'A' && technology !== 'B') {
+    throw new Error('Tehnologie NFC invalida');
+  }
+
+  return writeBC832Control(
+    device,
+    technology === 'B'
+      ? BC832_COMMAND.APP_B
+      : BC832_COMMAND.APP_A
+  );
+}
+
+export async function stopBC832Session(device) {
+  return writeBC832Control(
+    device,
+    BC832_COMMAND.STOP
+  );
+}
+
+export async function finishBC832Session(device) {
+  return writeBC832Control(
+    device,
+    BC832_COMMAND.APP_FINISH
+  );
+}
+
+// ---------------------------------------------------------------
+// APDU framing: [offset LE uint16][totalLen LE uint16][bytes]
+// ---------------------------------------------------------------
+export const BC832_APDU_MAX = 2048;
+export const BC832_APDU_CHUNK = 240; // MTU 247 - 3 - 4 antet
+
+function le16(value) {
+  return Uint8Array.of(value & 0xff, (value >> 8) & 0xff);
+}
+
+export async function readBC832Uid(device) {
+  const characteristic = await device.readCharacteristicForService(
+    BC832_CONFIG.service,
+    BC832_CONFIG.uid
+  );
+
+  if (!characteristic.value) {
+    throw new Error('UID absent');
+  }
+
+  return toByteArray(characteristic.value);
+}
+
+export async function readBC832ApduInfo(device) {
+  const characteristic = await device.readCharacteristicForService(
+    BC832_CONFIG.service,
+    BC832_CONFIG.apduInfo
+  );
+
+  if (!characteristic.value) {
+    throw new Error('APDU INFO absent');
+  }
+
+  const bytes = toByteArray(characteristic.value);
+
+  if (bytes.length < 2) {
+    throw new Error('Lungime APDU INFO invalida');
+  }
+
+  return bytes[0] | (bytes[1] << 8);
+}
+
+export async function writeBC832Apdu(device, apduBytes) {
+  const total = apduBytes.length;
+
+  if (!total || total > BC832_APDU_MAX) {
+    throw new Error('Lungime APDU invalida');
+  }
+
+  for (let offset = 0; offset < total; offset += BC832_APDU_CHUNK) {
+    const chunk = apduBytes.slice(offset, offset + BC832_APDU_CHUNK);
+    const frame = new Uint8Array(4 + chunk.length);
+
+    frame.set(le16(offset), 0);
+    frame.set(le16(total), 2);
+    frame.set(chunk, 4);
+
+    await device.writeCharacteristicWithResponseForService(
+      BC832_CONFIG.service,
+      BC832_CONFIG.apduTx,
+      fromByteArray(frame)
+    );
+  }
+}
+
+export async function readBC832ApduWindow(device, offset, length) {
+  if (offset > 0) {
+    await device.writeCharacteristicWithResponseForService(
+      BC832_CONFIG.service,
+      BC832_CONFIG.apduRx,
+      fromByteArray(le16(offset))
+    );
+  }
+
+  const characteristic = await device.readCharacteristicForService(
+    BC832_CONFIG.service,
+    BC832_CONFIG.apduRx
+  );
+
+  if (!characteristic.value) {
+    throw new Error('Fereastra APDU absenta');
+  }
+
+  const bytes = toByteArray(characteristic.value);
+
+  return bytes.length > length ? bytes.slice(0, length) : bytes;
+}
+
+export async function readBC832ApduResponse(device, total) {
+  const parts = [];
+  let offset = 0;
+
+  while (offset < total) {
+    const need = Math.min(512, total - offset);
+    const window = await readBC832ApduWindow(device, offset, need);
+
+    if (!window.length) {
+      throw new Error('Fereastra APDU goala');
+    }
+
+    parts.push(window);
+    offset += window.length;
+  }
+
+  const out = new Uint8Array(offset);
+  let cursor = 0;
+
+  for (const part of parts) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+
+  return out;
+}
+
+export async function ackBC832Apdu(device) {
+  return device.writeCharacteristicWithResponseForService(
+    BC832_CONFIG.service,
+    BC832_CONFIG.apduRx,
+    fromByteArray(Uint8Array.of(0xff, 0xff))
+  );
 }

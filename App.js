@@ -1,6 +1,7 @@
 import WebRTCClient from "./webrtc";
 import DataLogScreen from "./DataLogScreen";
 import BC832Diagnostic from "./BC832Diagnostic";
+import { createBC832Transport, createBC832Sink, pushBC832Event, BC832_EVENT } from "./BC832Transport";
 import{useState,useRef,useEffect,useCallback}from'react';
 import{AsyncStorage}from'react-native';
 import{View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,StatusBar,NativeModules,NativeEventEmitter,Platform,AppState}from'react-native';
@@ -69,9 +70,11 @@ export default function App(){
 // DATA_LOG_INTEGRATION_V1
 const[dataLogOpen,setDataLogOpen]=useState(false);
 const[bc832Open,setBc832Open]=useState(false);
+const[nfcSource,setNfcSource]=useState('internal');
+useEffect(()=>{nfcSourceRef.current=nfcSource;},[nfcSource]);
 const[bc832Connection,setBc832Connection]=useState('Deconectat');
 const[bc832ReaderStatus,setBc832ReaderStatus]=useState(null);
-const bc832CardDetected=bc832Connection==='Conectat' && bc832ReaderStatus?.code===0x06;
+const bc832CardDetected=nfcSource==='external' && bc832Connection==='Conectat' && bc832ReaderStatus?.code===0x06;
 const dataLogSession=useRef(
   Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)
 );
@@ -88,6 +91,10 @@ const ws=useRef(null);
 const rtc=useRef(null);
 const pending=useRef({});
 const isoDepRef=useRef(null);
+const bc832TransportRef=useRef(null);
+const bc832SinkRef=useRef(null);
+const bc832DeviceRef=useRef(null);
+const nfcSourceRef=useRef("internal");
 const readerRelay=useRef(false);
 const hceEmitterRef=useRef(null);
 const keepAliveRef=useRef(null);
@@ -192,8 +199,39 @@ if(keepAliveRef.current){clearInterval(keepAliveRef.current);keepAliveRef.curren
 readerRelay.current=false;
 isoDepRef.current=null;
 setCardOk(false);
+try{await bc832TransportRef.current?.close();}catch(e){}
+bc832TransportRef.current=null;
+bc832SinkRef.current=null;
 try{await NfcManager.cancelTechnologyRequest();}catch(e){}
 if(fullReset)await resetNfc();
+},[]);
+
+// Transceive rutat: antena telefonului sau transport BC832
+const activeTransceive=useCallback(async(bytes)=>{
+  const t=bc832TransportRef.current;
+  if(nfcSourceRef.current==='external'){
+    if(!t)throw new Error('BC832 neconectat');
+    return t.transceive(bytes);
+  }
+  return NfcManager.isoDepHandler.transceive(bytes);
+},[]);
+
+const onBc832DeviceReady=useCallback((device)=>{
+  bc832DeviceRef.current=device;
+},[]);
+
+const onBc832Event=useCallback((code)=>{
+  if(bc832SinkRef.current)pushBC832Event(bc832SinkRef.current,code);
+  if(nfcSourceRef.current!=='external')return;
+  if(code===BC832_EVENT.CARD_DETECTED){
+    if(!readerRelay.current&&!connectingCard.current)connectCard();
+  }else if(
+    code===BC832_EVENT.CARD_ABSENT||
+    code===BC832_EVENT.LINK_LOST||
+    code===BC832_EVENT.SESSION_TIMEOUT
+  ){
+    if(readerRelay.current)disconnectCard();
+  }
 },[]);
 
 // Connect card fizic (Telefon B)
@@ -205,6 +243,50 @@ try{
 // Reset complet inainte de orice
 await disconnectCard(false);
 addLog('Hold card near phone',C.t2);
+
+// Sursa externa: transport BLE catre BC832
+if(nfcSourceRef.current==='external'){
+  if(!bc832SinkRef.current)bc832SinkRef.current=createBC832Sink();
+  const t=createBC832Transport({
+    device:bc832DeviceRef.current,
+    sink:bc832SinkRef.current,
+    technology:'auto',
+  });
+  bc832TransportRef.current=t;
+  const tag=await t.open();
+  isoDepRef.current=tag;
+  readerRelay.current=true;
+  setCardOk(true);
+  if(tag.uid){
+    const tagMsg={type:'NFC_TAG_READ',uid:tag.id,techTypes:['Nfc'+tag.technology],tagRaw:{id:tag.id,technology:tag.technology}};
+    if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(tagMsg));
+    else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(tagMsg));
+  }
+  addLog('✅ Card BC832 ready',C.c3);
+  const on={type:'CARD_STATUS',connected:true};
+  if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(on));
+  else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(on));
+  keepAliveRef.current=setInterval(async()=>{
+    if(!readerRelay.current){clearInterval(keepAliveRef.current);keepAliveRef.current=null;return;}
+    if(apduBusyRef.current||keepAliveBusyRef.current)return;
+    keepAliveBusyRef.current=true;
+    try{
+      await activeTransceive(hB('0084000004'));
+    }catch(e){
+      clearInterval(keepAliveRef.current);keepAliveRef.current=null;
+      readerRelay.current=false;isoDepRef.current=null;setCardOk(false);
+      addLog('❌ Card BC832 removed',C.c4);
+      const off={type:'CARD_STATUS',connected:false};
+      if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(off));
+      else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(off));
+      try{await bc832TransportRef.current?.close();}catch(e){}
+      bc832TransportRef.current=null;
+    }finally{keepAliveBusyRef.current=false;}
+  },500);
+  connectingCard.current=false;
+  return;
+}
+
 
 // Recupereaza cardul primit prin Android Tag Dispatch.
 try { await NfcManager.getLaunchTagEvent(); } catch (e) {}
@@ -256,7 +338,7 @@ return;
 if(apduBusyRef.current||keepAliveBusyRef.current)return;
 keepAliveBusyRef.current=true;
 try{
-await NfcManager.isoDepHandler.transceive(hB('0084000004'));
+await activeTransceive(hB('0084000004'));
 }catch(e){
 clearInterval(keepAliveRef.current);
 keepAliveRef.current=null;
@@ -436,7 +518,7 @@ rtc.current=new WebRTCClient(
                 if(modeRef.current==='B'&&readerRelay.current&&isoDepRef.current){
           try{
             apduBusyRef.current=true;
-            const resp=await NfcManager.isoDepHandler.transceive(hB(m.apdu||''));
+            const resp=await activeTransceive(hB(m.apdu||''));
             const respHex=bH(resp);
 const response={type:'APDU_RELAY_RESPONSE',requestId:m.requestId,apdu:respHex};
             if(rtc.current?.channel?.readyState==='open')rtc.current.send(`S|${m.requestId}|${respHex}`);
@@ -634,7 +716,7 @@ if(modeRef.current==='B'&&readerRelay.current&&isoDepRef.current){
 (async()=>{
 try{
 apduBusyRef.current=true;
-const resp=await NfcManager.isoDepHandler.transceive(hB(m.apdu||''));
+const resp=await activeTransceive(hB(m.apdu||''));
 const respHex=bH(resp);
 ws.current?.send(JSON.stringify({type:'APDU_RELAY_RESPONSE',requestId:m.requestId,apdu:respHex}));
 saveApduHex('B','A → B',m.requestId,m.apdu);
@@ -813,9 +895,13 @@ return(
     backgroundColor:C.bg0
   }}>
     <BC832Diagnostic
+      nfcSource={nfcSource}
+      onNfcSourceChange={setNfcSource}
       onClose={()=>setBc832Open(false)}
       onConnectionChange={setBc832Connection}
       onReaderStatusChange={setBc832ReaderStatus}
+      onDeviceReady={onBc832DeviceReady}
+      onEvent={onBc832Event}
     />
   </View>
 )}
@@ -834,7 +920,7 @@ return(
 {mode==='A'?(hceActive?'EMULATOR ACTIV':'PORNIRE...'):((cardOk||bc832CardDetected)?'CARD CONECTAT':'AȘTEAPTĂ CARD...')}
 </Text>
 <Text style={s.statusSub}>
-{mode==='A'?(hceActive?'Apropie de Cititor':'Se configurează...'):(cardOk?'Relay activ - nu mișca cardul':bc832CardDetected?'Card detectat prin Bluetooth':'Apropie cardul de telefon')}
+{mode==='A'?(hceActive?'Apropie de Cititor':'Se configurează...'):(cardOk?'Relay activ - nu mișca cardul':bc832CardDetected?'Card detectat prin Bluetooth':(nfcSource==='external'?'Apropie cardul de BC832':'Apropie cardul de telefon'))}
 </Text>
 </View>
 <TouchableOpacity

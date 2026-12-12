@@ -10,6 +10,8 @@ import {
   getBC832BluetoothState,
   negotiateBC832Mtu,
   verifyBC832Gatt,
+  stopBC832Session,
+  finishBC832Session,
 } from './BC832Ble';
 import {
   View,
@@ -19,8 +21,7 @@ import {
   ScrollView,
 } from 'react-native';
 
-export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderStatusChange }) {
-  const [nfcSource, setNfcSource] = useState('external');
+export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderStatusChange, nfcSource, onNfcSourceChange, onDeviceReady, onEvent }) {
   const [connection, setConnection] = useState('Deconectat');
   const [readerStatus, setReaderStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +43,10 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
     }
   }, [readerStatus, onReaderStatusChange]);
 
+  
+
   function clearSubscriptions() {
+
     if (eventRef.current) {
       eventRef.current.remove();
       eventRef.current = null;
@@ -78,7 +82,7 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
 
       eventRef.current = monitorBC832Events(
         device,
-        status => setReaderStatus(status),
+        status => { setReaderStatus(status); if (onEvent) onEvent(status.code); },
         e => setError(e.message || String(e))
       );
 
@@ -92,7 +96,10 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
         }
       );
 
+      if (onDeviceReady) onDeviceReady(device);
+
       setConnection('Conectat');
+      
 
     } catch (e) {
       clearSubscriptions();
@@ -124,6 +131,15 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
     setBusy(true);
 
     try {
+      if (deviceRef.current) {
+        try {
+          await finishBC832Session(deviceRef.current);
+        } catch (_) {
+          try {
+            await stopBC832Session(deviceRef.current);
+          } catch (__) {}
+        }
+      }
       clearSubscriptions();
       if (deviceRef.current) {
         await disconnectBC832(deviceRef.current.id);
@@ -142,7 +158,7 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
 
   return (
     <ScrollView style={styles.root}>
-      <NfcSourceSelector source={nfcSource} onChange={setNfcSource} />
+      <NfcSourceSelector source={nfcSource} onChange={onNfcSourceChange} />
       <TouchableOpacity onPress={onClose}>
         <Text style={styles.back}>← ÎNAPOI</Text>
       </TouchableOpacity>
@@ -151,6 +167,7 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
       <Text style={styles.subtitle}>
         ST25R3916B MINI V2
       </Text>
+
 
       <View style={{
         marginTop: 24,
