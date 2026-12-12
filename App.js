@@ -72,7 +72,6 @@ export default function App(){
 const[dataLogOpen,setDataLogOpen]=useState(false);
 const[bc832Open,setBc832Open]=useState(false);
 const[nfcSource,setNfcSource]=useState('internal');
-useEffect(()=>{nfcSourceRef.current=nfcSource;},[nfcSource]);
 const[bc832Connection,setBc832Connection]=useState('Deconectat');
 const[bc832ReaderStatus,setBc832ReaderStatus]=useState(null);
 const bc832CardDetected=nfcSource==='external' && bc832Connection==='Conectat' && bc832ReaderStatus?.code===0x06;
@@ -96,6 +95,7 @@ const bc832TransportRef=useRef(null);
 const bc832SinkRef=useRef(null);
 const bc832DeviceRef=useRef(null);
 const nfcSourceRef=useRef("internal");
+useEffect(()=>{nfcSourceRef.current=nfcSource;},[nfcSource]);
 const readerRelay=useRef(false);
 const hceEmitterRef=useRef(null);
 const keepAliveRef=useRef(null);
@@ -217,14 +217,25 @@ const activeTransceive=useCallback(async(bytes)=>{
   return NfcManager.isoDepHandler.transceive(bytes);
 },[]);
 
+// Trimite un mesaj catre celalalt telefon: WebRTC daca e deschis, altfel WS cu target.
+const sendToPeer=useCallback((msg)=>{
+  if(rtc.current?.channel?.readyState==='open'){
+    rtc.current.send(JSON.stringify(msg));
+    return true;
+  }
+  const target=clientsRef.current.find(c=>c.id!==myIdRef.current);
+  if(ws.current?.readyState===1&&target){
+    ws.current.send(JSON.stringify({...msg,targetClientId:target.id}));
+    return true;
+  }
+  return false;
+},[]);
+
 // Retrimite starea cardului cand canalul se deschide (sursa externa)
 const pushCardState=useCallback(()=>{
   const tag=isoDepRef.current;
   if(!tag||!readerRelay.current)return;
-  const send=(o)=>{
-    if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(o));
-    else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(o));
-  };
+  const send=(o)=>sendToPeer(o);
   if(tag.uid){
     send({type:'NFC_TAG_READ',uid:tag.id,techTypes:['Nfc'+tag.technology],tagRaw:{id:tag.id,technology:tag.technology}});
   }
@@ -261,6 +272,7 @@ addLog('Hold card near phone',C.t2);
 
 // Sursa externa: transport BLE catre BC832
 if(nfcSourceRef.current==='external'){
+  addLog('BC832: deschid sesiune',C.t2);
   if(!bc832SinkRef.current)bc832SinkRef.current=createBC832Sink();
   const t=createBC832Transport({
     device:bc832DeviceRef.current,
@@ -274,13 +286,11 @@ if(nfcSourceRef.current==='external'){
   setCardOk(true);
   if(tag.uid){
     const tagMsg={type:'NFC_TAG_READ',uid:tag.id,techTypes:['Nfc'+tag.technology],tagRaw:{id:tag.id,technology:tag.technology}};
-    if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(tagMsg));
-    else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(tagMsg));
+    if(!sendToPeer(tagMsg))addLog('⚠️ A nu e conectat',C.c4);
   }
   addLog('✅ Card BC832 ready',C.c3);
   const on={type:'CARD_STATUS',connected:true};
-  if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(on));
-  else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(on));
+  if(!sendToPeer(on))addLog('⚠️ CARD_STATUS nu a plecat',C.c4);
   keepAliveRef.current=setInterval(async()=>{
     if(!readerRelay.current){clearInterval(keepAliveRef.current);keepAliveRef.current=null;return;}
     if(apduBusyRef.current||keepAliveBusyRef.current)return;
@@ -299,8 +309,7 @@ if(nfcSourceRef.current==='external'){
       readerRelay.current=false;isoDepRef.current=null;setCardOk(false);
       addLog('❌ Card BC832 removed',C.c4);
       const off={type:'CARD_STATUS',connected:false};
-      if(rtc.current?.channel?.readyState==='open')rtc.current.send(JSON.stringify(off));
-      else if(ws.current?.readyState===1)ws.current.send(JSON.stringify(off));
+      sendToPeer(off);
       try{await bc832TransportRef.current?.close();}catch(e){}
       bc832TransportRef.current=null;
     }finally{keepAliveBusyRef.current=false;}

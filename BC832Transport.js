@@ -12,7 +12,6 @@ import {
 } from './BC832Ble';
 
 const READY_TIMEOUT = 2500;
-const DETECT_TIMEOUT = 1200;
 const AUTO_ROUNDS = 3;
 const RESPONSE_TIMEOUT = 5000;
 
@@ -24,6 +23,7 @@ export const BC832_EVENT = Object.freeze({
   CARD_ABSENT: 0x07,
   SESSION_TIMEOUT: 0x13,
   CANCELED: 0x09,
+  CARD_INCOMPATIBLE: 0x0c,
   LINK_LOST: 0x0b,
 });
 
@@ -79,22 +79,25 @@ export function createBC832Transport({ device, sink, technology }) {
   async function waitCardOn(tech) {
     await startBC832Session(device, tech);
 
-    // Cardul poate fi deja prezent (0x06 venit inainte de pornire).
-    if (
-      sink.last === BC832_EVENT.CARD_DETECTED ||
-      sink.last === BC832_EVENT.APDU_READY
-    ) {
-      activeTech = tech;
-      return tech;
-    }
-
+    // Acceptam tehnologia doar dupa ce sesiunea ajunge la APDU_READY.
     try {
-      await waitForEvent(
-        sink,
-        [BC832_EVENT.CARD_DETECTED, BC832_EVENT.APDU_READY],
-        DETECT_TIMEOUT,
-        'CARD_DETECTED'
-      );
+      if (sink.last !== BC832_EVENT.APDU_READY) {
+        await waitForEvent(
+          sink,
+          [
+            BC832_EVENT.APDU_READY,
+            BC832_EVENT.CARD_ABSENT,
+            BC832_EVENT.CARD_INCOMPATIBLE,
+            BC832_EVENT.CANCELED,
+          ],
+          READY_TIMEOUT,
+          'APDU_READY pe NFC-' + tech
+        );
+      }
+
+      if (sink.last !== BC832_EVENT.APDU_READY) {
+        throw new Error('Tehnologie NFC-' + tech + ' nepotrivita');
+      }
       activeTech = tech;
       return tech;
     } catch (_) {
@@ -122,15 +125,6 @@ export function createBC832Transport({ device, sink, technology }) {
       if (!found) throw new Error('Card NFC nedetectat');
     }
 
-    // Sesizarea cardului nu garanteaza 0x10; asteptam daca nu a venit.
-    if (sink.last !== BC832_EVENT.APDU_READY) {
-      await waitForEvent(
-        sink,
-        [BC832_EVENT.APDU_READY],
-        READY_TIMEOUT,
-        'APDU_READY'
-      );
-    }
   }
 
   return {

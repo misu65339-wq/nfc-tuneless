@@ -84,6 +84,16 @@ wss.on('connection', (ws) => {
         broadcast({ type: 'NFC_TAG_READ', ...msg, fromClient: id });
         break;
 
+      case 'CARD_STATUS': {
+        const target = msg.targetClientId && clients.get(msg.targetClientId);
+        if (target) {
+          target.ws.send(JSON.stringify({ type: 'CARD_STATUS', ...msg, fromClient: id }));
+        } else {
+          broadcast({ type: 'CARD_STATUS', ...msg, fromClient: id }, id);
+        }
+        break;
+      }
+
       case 'APDU_RELAY_REQUEST': {
         const target = clients.get(msg.targetClientId);
         if (!target) {
