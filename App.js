@@ -351,6 +351,7 @@ if(nfcSourceRef.current==='external'){
     device:bc832DeviceRef.current,
     sink:bc832SinkRef.current,
     technology:'auto',
+    log: msg => addLog('BC832: ' + msg, C.t2),
   });
   bc832TransportRef.current=t;
   bc832SessionArmedRef.current=true;
@@ -989,7 +990,7 @@ return(
   }}>
     <BC832Diagnostic
       nfcSource={nfcSource}
-      onNfcSourceChange={(v)=>{setNfcSource(v);if(v==='external')ensureBc832Foreground();}}
+      onNfcSourceChange={async(v)=>{nfcSourceRef.current=v;await disconnectCard(false);setNfcSource(v);if(v==='external')ensureBc832Foreground();}}
       onClose={()=>setBc832Open(false)}
       onConnectionChange={(v)=>{setBc832Connection(v);if(v!=='Conectat'){stopBc832Monitor();bc832SinkRef.current=null;}}}
       onReaderStatusChange={setBc832ReaderStatus}

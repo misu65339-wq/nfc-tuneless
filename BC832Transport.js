@@ -110,9 +110,14 @@ export function createBC832Transport({ device, sink, technology, log }) {
   // Firmware-ul refuza START daca scan_request nu e IDLE. Un STOP inainte
   // readuce cititorul in NFC_READER_READY_RF_OFF (0x03).
   async function readStatus() {
+    if (!device) {
+      trace('STATUS esuat: device BC832 absent');
+      return null;
+    }
     try {
       return await readBC832Status(device);
-    } catch (_) {
+    } catch (e) {
+      trace('STATUS esuat: ' + (e?.message || String(e)));
       return null;
     }
   }
