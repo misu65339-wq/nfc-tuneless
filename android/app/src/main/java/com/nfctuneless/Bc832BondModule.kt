@@ -40,7 +40,7 @@ class Bc832BondModule(private val reactContext: ReactApplicationContext) :
                         BluetoothDevice.EXTRA_PAIRING_VARIANT, -1
                     )
                     if (variant == BluetoothDevice.PAIRING_VARIANT_PIN ||
-                        variant == BluetoothDevice.PAIRING_VARIANT_PASSKEY
+                        variant == BC832_PAIRING_VARIANT_PASSKEY
                     ) {
                         try {
                             device.javaClass.getMethod(
@@ -164,5 +164,6 @@ class Bc832BondModule(private val reactContext: ReactApplicationContext) :
 
     companion object {
         private const val BC832_PIN = "120882"
+        private const val BC832_PAIRING_VARIANT_PASSKEY = 1
     }
 }
