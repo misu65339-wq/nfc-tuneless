@@ -5,8 +5,6 @@ import {
   connectBC832,
   disconnectBC832,
   readBC832Status,
-  monitorBC832Events,
-  monitorBC832Disconnection,
   getBC832BluetoothState,
   negotiateBC832Mtu,
   verifyBC832Gatt,
@@ -21,15 +19,12 @@ import {
   ScrollView,
 } from 'react-native';
 
-export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderStatusChange, nfcSource, onNfcSourceChange, onDeviceReady, onEvent }) {
+export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderStatusChange, nfcSource, onNfcSourceChange, onDeviceReady }) {
   const [connection, setConnection] = useState('Deconectat');
   const [readerStatus, setReaderStatus] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const deviceRef = useRef(null);
-  const eventRef = useRef(null);
-  const disconnectRef = useRef(null);
-  const retryRef = useRef(0);
 
   useEffect(() => {
     if (onConnectionChange) {
@@ -46,18 +41,6 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
 
   
 
-  function clearSubscriptions() {
-
-    if (eventRef.current) {
-      eventRef.current.remove();
-      eventRef.current = null;
-    }
-
-    if (disconnectRef.current) {
-      disconnectRef.current.remove();
-      disconnectRef.current = null;
-    }
-  }
 
 
   async function handleConnect() {
@@ -81,40 +64,12 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
       const status = await readBC832Status(device);
       setReaderStatus(status);
 
-      eventRef.current = monitorBC832Events(
-        device,
-        status => { setReaderStatus(status); if (onEvent) onEvent(status.code); },
-        e => setError(e.message || String(e))
-      );
-
-      disconnectRef.current = monitorBC832Disconnection(
-        device.id,
-        () => {
-          clearSubscriptions();
-          deviceRef.current = null;
-          setReaderStatus(null);
-          setConnection('Conexiune pierduta');
-
-          if (retryRef.current < 3) {
-            retryRef.current += 1;
-            setError('Reconectare ' + retryRef.current + '/3...');
-            setTimeout(() => {
-              if (!deviceRef.current && !busy) handleConnect();
-            }, 1500);
-          } else {
-            setError('BC832 nu raspunde. Apasa Conecteaza.');
-          }
-        }
-      );
-
       if (onDeviceReady) onDeviceReady(device);
 
-      retryRef.current = 0;
       setConnection('Conectat');
       
 
     } catch (e) {
-      clearSubscriptions();
       if (deviceRef.current) {
         try {
           await disconnectBC832(deviceRef.current.id);
@@ -152,7 +107,6 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
           } catch (__) {}
         }
       }
-      clearSubscriptions();
       if (deviceRef.current) {
         await disconnectBC832(deviceRef.current.id);
       }

@@ -2,6 +2,7 @@ import WebRTCClient from "./webrtc";
 import DataLogScreen from "./DataLogScreen";
 import BC832Diagnostic from "./BC832Diagnostic";
 import { createBC832Transport, createBC832Sink, pushBC832Event, BC832_EVENT } from "./BC832Transport";
+import { monitorBC832Events, monitorBC832Disconnection } from "./BC832Ble";
 import{useState,useRef,useEffect,useCallback}from'react';
 import{AsyncStorage}from'react-native';
 import{View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,StatusBar,NativeModules,NativeEventEmitter,Platform,AppState}from'react-native';
@@ -93,6 +94,9 @@ const isoDepRef=useRef(null);
 const bc832TransportRef=useRef(null);
 const bc832SinkRef=useRef(null);
 const bc832DeviceRef=useRef(null);
+const bc832EventSubRef=useRef(null);
+const bc832DiscSubRef=useRef(null);
+const onBc832EventRef=useRef(null);
 const nfcSourceRef=useRef("internal");
 useEffect(()=>{nfcSourceRef.current=nfcSource;},[nfcSource]);
 const readerRelay=useRef(false);
@@ -241,12 +245,41 @@ const pushCardState=useCallback(()=>{
   send({type:'CARD_STATUS',connected:true});
 },[]);
 
-const onBc832DeviceReady=useCallback((device)=>{
-  bc832DeviceRef.current=device;
+const stopBc832Monitor=useCallback(()=>{
+  try{bc832EventSubRef.current?.remove();}catch(e){}
+  bc832EventSubRef.current=null;
+  try{bc832DiscSubRef.current?.remove();}catch(e){}
+  bc832DiscSubRef.current=null;
 },[]);
 
+const onBc832DeviceReady=useCallback((device)=>{
+  bc832DeviceRef.current=device;
+
+  try{bc832EventSubRef.current?.remove();}catch(e){}
+  try{bc832DiscSubRef.current?.remove();}catch(e){}
+
+  bc832EventSubRef.current=monitorBC832Events(
+    device,
+    status=>{
+      setBc832ReaderStatus(status);
+      if(bc832SinkRef.current)pushBC832Event(bc832SinkRef.current,status.code);
+      onBc832EventRef.current?.(status.code);
+    },
+    e=>addLog('BC832: '+(e.message||String(e)),C.c4)
+  );
+
+  bc832DiscSubRef.current=monitorBC832Disconnection(
+    device.id,
+    ()=>{
+      try{bc832EventSubRef.current?.remove();}catch(e){}
+      bc832EventSubRef.current=null;
+      bc832DeviceRef.current=null;
+    }
+  );
+},[addLog]);
+
+
 const onBc832Event=useCallback((code)=>{
-  if(bc832SinkRef.current)pushBC832Event(bc832SinkRef.current,code);
   if(nfcSourceRef.current!=='external')return;
   if(code===BC832_EVENT.CARD_DETECTED){
     if(!readerRelay.current&&!connectingCard.current)connectCard();
@@ -258,6 +291,7 @@ const onBc832Event=useCallback((code)=>{
     if(readerRelay.current)disconnectCard();
   }
 },[]);
+onBc832EventRef.current=onBc832Event;
 
 // Connect card fizic (Telefon B)
 const connectCard=useCallback(async()=>{
@@ -923,10 +957,9 @@ return(
       nfcSource={nfcSource}
       onNfcSourceChange={setNfcSource}
       onClose={()=>setBc832Open(false)}
-      onConnectionChange={setBc832Connection}
+      onConnectionChange={(v)=>{setBc832Connection(v);if(v!=='Conectat'){stopBc832Monitor();bc832SinkRef.current=null;}}}
       onReaderStatusChange={setBc832ReaderStatus}
       onDeviceReady={onBc832DeviceReady}
-      onEvent={onBc832Event}
     />
   </View>
 )}
