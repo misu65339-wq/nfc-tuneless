@@ -3,6 +3,7 @@ import {
   stopBC832Session,
   finishBC832Session,
   readBC832Uid,
+  readBC832Status,
   readBC832ApduInfo,
   writeBC832Apdu,
   readBC832ApduResponse,
@@ -109,28 +110,39 @@ export function createBC832Transport({ device, sink, technology, log }) {
 
     try {
       await stopBC832Session(device);
-      trace('STOP trimis');
     } catch (e) {
       trace('STOP esuat: ' + (e.message || e));
     }
 
-    try {
-      await waitForEvent(
-        sink,
-        [BC832_EVENT.READY_RF_OFF],
-        STOP_TIMEOUT,
-        'READY_RF_OFF'
-      );
-      trace('cititor resetat');
-    } catch (_) {
-      // Unele firmware-uri nu notifica trecerea; mergem mai departe.
-      trace('fara notificare READY_RF_OFF');
+    // STOP produce NFC_SCAN_CANCELLED (0x09) sau revine la 0x03.
+    // Asteptam doar ca firmware-ul sa iasa din SCAN_ACTIVE.
+    const deadline = Date.now() + STOP_TIMEOUT;
+
+    while (Date.now() < deadline) {
+      try {
+        const status = await readBC832Status(device);
+        if (
+          status.code === BC832_EVENT.READY_RF_OFF ||
+          status.code === BC832_EVENT.CANCELLED ||
+          status.code === BC832_EVENT.CARD_ABSENT
+        ) {
+          trace('cititor resetat (0x' + status.code.toString(16) + ')');
+          sink.last = null;
+          return;
+        }
+      } catch (_) {}
+
+      await sleep(100);
     }
 
+    trace('reset fara confirmare');
     sink.last = null;
   }
 
   async function startOn(tech) {
+    // Lasa bucla din main() sa ruleze update_reader_status().
+    await sleep(120);
+
     await startBC832Session(device, tech);
     trace('START ' + tech);
 
@@ -150,6 +162,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
 
     if (CARD_STATES.includes(code)) {
       activeTech = tech;
+      sessionOpen = true;
       trace('card pe NFC-' + tech + ' (0x' + code.toString(16) + ')');
       return true;
     }
@@ -264,11 +277,13 @@ export function createBC832Transport({ device, sink, technology, log }) {
       sessionOpen = false;
       drain(sink);
 
-      try {
-        if (orderly) {
+      // FINISH e acceptat doar in APDU_READY; altfel intoarce UNLIKELY.
+      // STOP e suficient si readuce cititorul in RF_OFF.
+      if (orderly && sink.last === BC832_EVENT.APDU_READY) {
+        try {
           await finishBC832Session(device);
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
 
       try {
         await stopBC832Session(device);

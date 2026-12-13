@@ -295,7 +295,7 @@ const onBc832DeviceReady=useCallback((device)=>{
 const onBc832Event=useCallback((code)=>{
   if(nfcSourceRef.current!=='external')return;
   if(code===BC832_EVENT.CARD_DETECTED){
-    if(!readerRelay.current&&!connectingCard.current)connectCard();
+    if(!readerRelay.current&&!connectingCard.current&&nfcSourceRef.current==='external')connectCard();
   }else if(
     code===BC832_EVENT.CARD_ABSENT||
     code===BC832_EVENT.LINK_LOST||
