@@ -11,7 +11,11 @@ import {
 } from './BC832Ble';
 
 // Timp de gandire al firmware-ului intre comenzi (BT_ATT_ERR_UNLIKELY).
-const READY_TIMEOUT = 2500;
+// O incercare fara card dureaza ~2s (NFC_INACTIVITY_MS) + terminarea
+// sesiunii + notificarea din main loop + latență BLE => pana la ~3s.
+// Cu cardul, 0x10 vine in <1s. 5.5s acopera sigur ambele cazuri
+// (NFC_SESSION_MAX_MS=5s este plafonul sesiunii).
+const READY_TIMEOUT = 5500;
 const STOP_TIMEOUT = 1500;
 const RESPONSE_TIMEOUT = 3000;
 const AUTO_ROUNDS = 2;
