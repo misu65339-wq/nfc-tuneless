@@ -200,15 +200,20 @@ if(keepAliveRef.current)clearInterval(keepAliveRef.current);
 // Disconnect card complet
 const disconnectCard=useCallback(async(fullReset=false)=>{
 if(keepAliveRef.current){clearInterval(keepAliveRef.current);keepAliveRef.current=null;}
+const wasRelay=readerRelay.current&&nfcSourceRef.current==='external';
 readerRelay.current=false;
 isoDepRef.current=null;
 setCardOk(false);
 try{await bc832TransportRef.current?.close();}catch(e){}
 bc832TransportRef.current=null;
 bc832SinkRef.current=null;
+if(wasRelay){
+  addLog('❌ Card BC832 removed',C.c4);
+  sendToPeer({type:'CARD_STATUS',connected:false});
+}
 try{await NfcManager.cancelTechnologyRequest();}catch(e){}
 if(fullReset)await resetNfc();
-},[]);
+},[addLog,sendToPeer]);
 
 // Transceive rutat: antena telefonului sau transport BC832
 const activeTransceive=useCallback(async(bytes)=>{
@@ -294,9 +299,20 @@ const onBc832Event=useCallback((code)=>{
   }else if(
     code===BC832_EVENT.CARD_ABSENT||
     code===BC832_EVENT.LINK_LOST||
-    code===BC832_EVENT.SESSION_TIMEOUT
+    code===BC832_EVENT.INCOMPATIBLE
   ){
     if(readerRelay.current)disconnectCard();
+  }else if(
+    code===BC832_EVENT.CLIENT_TIMEOUT||
+    code===BC832_EVENT.APDU_SESSION_DONE
+  ){
+    // Firmware a inchis sesiunea (5s / 2s inactivitate) sau clientul a
+    // finalizat. Cardul poate fi inca prezent: redeschidem sesiunea.
+    if(readerRelay.current&&!connectingCard.current){
+      try{bc832TransportRef.current?.close();}catch(e){}
+      bc832TransportRef.current=null;
+      connectCard();
+    }
   }
 },[]);
 onBc832EventRef.current=onBc832Event;
@@ -332,22 +348,9 @@ if(nfcSourceRef.current==='external'){
   addLog('✅ Card BC832 ready',C.c3);
   const on={type:'CARD_STATUS',connected:true};
   if(!sendToPeer(on))addLog('⚠️ CARD_STATUS nu a plecat',C.c4);
-  keepAliveRef.current=setInterval(async()=>{
-    if(!readerRelay.current){clearInterval(keepAliveRef.current);keepAliveRef.current=null;return;}
-    if(apduBusyRef.current||keepAliveBusyRef.current)return;
-    keepAliveBusyRef.current=true;
-    try{
-      await activeTransceive(hB('0084000004'));
-    }catch(e){
-      clearInterval(keepAliveRef.current);keepAliveRef.current=null;
-      readerRelay.current=false;isoDepRef.current=null;setCardOk(false);
-      addLog('❌ Card BC832 removed',C.c4);
-      const off={type:'CARD_STATUS',connected:false};
-      sendToPeer(off);
-      try{await bc832TransportRef.current?.close();}catch(e){}
-      bc832TransportRef.current=null;
-    }finally{keepAliveBusyRef.current=false;}
-  },500);
+  // Fara keepalive APDU: firmware-ul are NFC_INACTIVITY_MS=2s si
+  // NFC_SESSION_MAX_MS=5s. Sesiunea traieste cat timp relay-ul trimite APDU-uri
+  // reale, iar cardul absent vine pe eveniment (0x07/0x0B/0x09).
   connectingCard.current=false;
   return;
 }
