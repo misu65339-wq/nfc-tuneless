@@ -1,5 +1,5 @@
 import { BleManager } from 'react-native-ble-plx';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { toByteArray, fromByteArray } from 'base64-js';
 
 export const BC832_CONFIG = Object.freeze({
@@ -118,6 +118,14 @@ export async function scanBC832() {
 }
 
 export async function connectBC832(deviceId) {
+  const bondModule = NativeModules.Bc832BondModule;
+
+  if (!bondModule?.bond) {
+    throw new Error('Modulul nativ BC832 bonding lipseste');
+  }
+
+  await bondModule.bond(deviceId);
+
   const manager = getBC832BleManager();
 
   try {
@@ -127,6 +135,7 @@ export async function connectBC832(deviceId) {
     );
 
     device = await device.discoverAllServicesAndCharacteristics();
+    await negotiateBC832Mtu(device);
 
     const services = await device.services();
 

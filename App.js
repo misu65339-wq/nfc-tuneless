@@ -295,6 +295,14 @@ const onBc832DeviceReady=useCallback((device)=>{
       bc832DeviceRef.current=null;
     }
   );
+    if(nfcSourceRef.current==='external'){
+      setTimeout(()=>{
+        if(nfcSourceRef.current==='external'&&
+           bc832DeviceRef.current===device&&!readerRelay.current){
+          connectCard();
+        }
+      },500);
+    }
 },[addLog]);
 
 
@@ -346,6 +354,11 @@ addLog('Hold card near phone',C.t2);
 // Sursa externa: transport BLE catre BC832
 if(nfcSourceRef.current==='external'){
   addLog('BC832: deschid sesiune',C.t2);
+if(!bc832DeviceRef.current){
+  addLog('BC832 neconectat: conecteaza Bluetooth',C.c4);
+  connectingCard.current=false;
+  return;
+}
   if(!bc832SinkRef.current)bc832SinkRef.current=createBC832Sink();
   const t=createBC832Transport({
     device:bc832DeviceRef.current,
@@ -446,9 +459,14 @@ keepAliveBusyRef.current=false;
 },500);
 
 }catch(e){
+const cancelMsg=e?.message||String(e||'');
+if(nfcSourceRef.current!=='external'&&(!cancelMsg||/cancel/i.test(cancelMsg))){
+  connectingCard.current=false;
+  return;
+}
 await disconnectCard();
-if(e.message!=='cancelled'){
-addLog(`Error: ${e.message}`,C.c4);
+if(cancelMsg&&!/cancel/i.test(cancelMsg)){
+addLog(`Error: ${cancelMsg}`,C.c4);
 if(autoRestartRef.current&&nfcSourceRef.current!=='external'){
 connectingCard.current=false;
 setTimeout(()=>connectCard(),200);
@@ -990,7 +1008,21 @@ return(
   }}>
     <BC832Diagnostic
       nfcSource={nfcSource}
-      onNfcSourceChange={async(v)=>{nfcSourceRef.current=v;await disconnectCard(false);setNfcSource(v);if(v==='external')ensureBc832Foreground();}}
+      onNfcSourceChange={async(v)=>{
+        nfcSourceRef.current=v;
+        await disconnectCard(false);
+        setNfcSource(v);
+        if(v==='external'){
+          ensureBc832Foreground();
+          if(!bc832DeviceRef.current){
+            addLog('BC832 neconectat: conecteaza Bluetooth',C.c4);
+            return;
+          }
+        }
+        setTimeout(()=>{
+          if(nfcSourceRef.current===v)connectCard();
+        },300);
+      }}
       onClose={()=>setBc832Open(false)}
       onConnectionChange={(v)=>{setBc832Connection(v);if(v!=='Conectat'){stopBc832Monitor();bc832SinkRef.current=null;}}}
       onReaderStatusChange={setBc832ReaderStatus}

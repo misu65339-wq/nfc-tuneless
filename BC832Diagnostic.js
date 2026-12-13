@@ -67,7 +67,10 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
       try {
         const status = await readBC832Status(device);
         setReaderStatus(status);
-      } catch (_) {}
+        } catch (e) {
+          setReaderStatus(null);
+          setError('STATUS BC832: ' + (e?.message || String(e)));
+        }
 
       setConnection('Conectat');
       
