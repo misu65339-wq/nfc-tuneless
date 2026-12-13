@@ -162,22 +162,33 @@ export function createBC832Transport({ device, sink, technology, log }) {
       return true;
     }
 
-    await startBC832Session(device, tech);
-    trace('START ' + tech);
+    // Firmware trimite 0x10 la ~50-200ms dupa START. Asteptarea trebuie
+    // instalata INAINTE de scriere, altfel evenimentul e pierdut.
+    sink.last = null;
+
+    const wanted = [...CARD_STATES, ...FAILURE_STATES];
+    const waiter = waitForEvent(
+      sink,
+      wanted,
+      READY_TIMEOUT,
+      'CARD pe NFC-' + tech
+    );
+    waiter.catch(() => {});
 
     try {
-      await waitForEvent(
-        sink,
-        [...CARD_STATES, ...FAILURE_STATES],
-        READY_TIMEOUT,
-        'CARD pe NFC-' + tech
-      );
-    } catch (_) {
-      if (closed) throw new Error('Transport inchis');
+      await startBC832Session(device, tech);
+      trace('START ' + tech);
+    } catch (e) {
+      trace('START esuat: ' + (e.message || e));
+      await waiter.catch(() => null);
       return false;
     }
 
-    const code = sink.last;
+    let code = sink.last;
+
+    if (!wanted.includes(code)) {
+      code = await waiter;
+    }
 
     if (CARD_STATES.includes(code)) {
       activeTech = tech;

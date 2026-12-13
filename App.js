@@ -448,9 +448,15 @@ keepAliveBusyRef.current=false;
 await disconnectCard();
 if(e.message!=='cancelled'){
 addLog(`Error: ${e.message}`,C.c4);
-if(autoRestartRef.current){
+if(autoRestartRef.current&&nfcSourceRef.current!=='external'){
 connectingCard.current=false;
 setTimeout(()=>connectCard(),200);
+return;
+}
+if(nfcSourceRef.current==='external'){
+// Sesiune externa esuata: ne oprim. LPCD autonom din firmware
+// va anunta 0x06 la urmatorul card apropiat.
+connectingCard.current=false;
 return;
 }
 }
