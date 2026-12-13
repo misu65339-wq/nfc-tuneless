@@ -105,43 +105,62 @@ export function createBC832Transport({ device, sink, technology, log }) {
 
   // Firmware-ul refuza START daca scan_request nu e IDLE. Un STOP inainte
   // readuce cititorul in NFC_READER_READY_RF_OFF (0x03).
-  async function resetReader() {
+  async function readStatus() {
+    try {
+      return await readBC832Status(device);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Firmware-ul are deja detectie autonoma. STOP doar cand e blocat,
+  // altfel distrugem o sesiune valida (0x06 / 0x10).
+  async function ensureReader() {
     sink.last = null;
 
-    try {
-      await stopBC832Session(device);
-    } catch (e) {
-      trace('STOP esuat: ' + (e.message || e));
-    }
+    const status = await readStatus();
 
-    // STOP produce NFC_SCAN_CANCELLED (0x09) sau revine la 0x03.
-    // Asteptam doar ca firmware-ul sa iasa din SCAN_ACTIVE.
-    const deadline = Date.now() + STOP_TIMEOUT;
+    if (!status) throw new Error('BC832 nu raspunde');
 
-    while (Date.now() < deadline) {
+    trace('stare initiala ' + status.hex);
+
+    if (status.code === 0x08 || status.code === 0x0b || status.code === 0x05) {
+      trace('stare blocata, trimit STOP');
+
       try {
-        const status = await readBC832Status(device);
-        if (
-          status.code === BC832_EVENT.READY_RF_OFF ||
-          status.code === BC832_EVENT.CANCELLED ||
-          status.code === BC832_EVENT.CARD_ABSENT
-        ) {
-          trace('cititor resetat (0x' + status.code.toString(16) + ')');
-          sink.last = null;
-          return;
-        }
+        await stopBC832Session(device);
       } catch (_) {}
 
-      await sleep(100);
+      const deadline = Date.now() + STOP_TIMEOUT;
+
+      while (Date.now() < deadline) {
+        const next = await readStatus();
+
+        if (next && next.code === BC832_EVENT.READY_RF_OFF) {
+          trace('cititor gata (0x03)');
+          return next;
+        }
+
+        await sleep(100);
+      }
     }
 
-    trace('reset fara confirmare');
-    sink.last = null;
+    return status;
   }
 
   async function startOn(tech) {
-    // Lasa bucla din main() sa ruleze update_reader_status().
-    await sleep(120);
+    const status = await readStatus();
+
+    if (
+      status &&
+      (status.code === BC832_EVENT.CARD_DETECTED ||
+       status.code === BC832_EVENT.APDU_READY)
+    ) {
+      activeTech = tech;
+      sessionOpen = true;
+      trace('card deja prezent (0x' + status.code.toString(16) + ')');
+      return true;
+    }
 
     await startBC832Session(device, tech);
     trace('START ' + tech);
@@ -175,7 +194,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
     if (closed) throw new Error('Transport inchis');
     if (sessionOpen) return;
 
-    await resetReader();
+    await ensureReader();
 
     if (technology && technology !== 'auto') {
       const found = await startOn(technology);
@@ -187,7 +206,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
         found = (await startOn('A')) || (await startOn('B'));
 
         if (!found) {
-          await resetReader();
+          await ensureReader();
         }
       }
 
