@@ -255,6 +255,13 @@ const stopBc832Monitor=useCallback(()=>{
 const onBc832DeviceReady=useCallback((device)=>{
   bc832DeviceRef.current=device;
 
+  // Serviciul foreground tine procesul viu, ca evenimentele BLE sa ajunga
+  // si cand ecranul BC832 e inchis.
+  if(Platform.OS==='android'){
+    const{HceModule}=NativeModules;
+    try{HceModule?.startForegroundService&&HceModule.startForegroundService();}catch(e){}
+  }
+
   try{bc832EventSubRef.current?.remove();}catch(e){}
   try{bc832DiscSubRef.current?.remove();}catch(e){}
 
