@@ -61,10 +61,13 @@ export default function BC832Diagnostic({ onClose, onConnectionChange, onReaderS
 
       setConnection('Verificare autentificare...');
 
-      const status = await readBC832Status(device);
-      setReaderStatus(status);
-
+      // Monitorizarea porneste imediat; citirea STATUS e doar informativa.
       if (onDeviceReady) onDeviceReady(device);
+
+      try {
+        const status = await readBC832Status(device);
+        setReaderStatus(status);
+      } catch (_) {}
 
       setConnection('Conectat');
       

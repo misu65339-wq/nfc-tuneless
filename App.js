@@ -245,6 +245,12 @@ const pushCardState=useCallback(()=>{
   send({type:'CARD_STATUS',connected:true});
 },[]);
 
+const ensureBc832Foreground=useCallback(()=>{
+  if(Platform.OS!=='android')return;
+  const{HceModule}=NativeModules;
+  try{HceModule?.startForegroundService&&HceModule.startForegroundService();}catch(e){}
+},[]);
+
 const stopBc832Monitor=useCallback(()=>{
   try{bc832EventSubRef.current?.remove();}catch(e){}
   bc832EventSubRef.current=null;
@@ -255,12 +261,7 @@ const stopBc832Monitor=useCallback(()=>{
 const onBc832DeviceReady=useCallback((device)=>{
   bc832DeviceRef.current=device;
 
-  // Serviciul foreground tine procesul viu, ca evenimentele BLE sa ajunga
-  // si cand ecranul BC832 e inchis.
-  if(Platform.OS==='android'){
-    const{HceModule}=NativeModules;
-    try{HceModule?.startForegroundService&&HceModule.startForegroundService();}catch(e){}
-  }
+  ensureBc832Foreground();
 
   try{bc832EventSubRef.current?.remove();}catch(e){}
   try{bc832DiscSubRef.current?.remove();}catch(e){}
@@ -962,7 +963,7 @@ return(
   }}>
     <BC832Diagnostic
       nfcSource={nfcSource}
-      onNfcSourceChange={setNfcSource}
+      onNfcSourceChange={(v)=>{setNfcSource(v);if(v==='external')ensureBc832Foreground();}}
       onClose={()=>setBc832Open(false)}
       onConnectionChange={(v)=>{setBc832Connection(v);if(v!=='Conectat'){stopBc832Monitor();bc832SinkRef.current=null;}}}
       onReaderStatusChange={setBc832ReaderStatus}
