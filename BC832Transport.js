@@ -13,6 +13,7 @@ import {
 
 const READY_TIMEOUT = 2500;
 const AUTO_ROUNDS = 3;
+const UID_TIMEOUT = 4000;
 const RESPONSE_TIMEOUT = 5000;
 
 export const BC832_EVENT = Object.freeze({
@@ -115,6 +116,29 @@ export function createBC832Transport({ device, sink, technology }) {
     }
   }
 
+  function uidIsValid(bytes) {
+    if (!bytes || !bytes.length) return false;
+    return bytes.some(b => b !== 0x00 && b !== 0xff);
+  }
+
+  async function readUidUntilValid() {
+    const deadline = Date.now() + UID_TIMEOUT;
+
+    while (Date.now() < deadline) {
+      if (closed) throw new Error('Transport inchis');
+
+      try {
+        const bytes = await readBC832Uid(device);
+        trace('UID ' + (bytes.length ? Array.from(bytes).map(b => b.toString(16).padStart(2,'0')).join('') : 'gol'));
+        if (uidIsValid(bytes)) return bytes;
+      } catch (_) {}
+
+      await new Promise(r => setTimeout(r, 150));
+    }
+
+    throw new Error('Card NFC nedetectat');
+  }
+
   async function ensureSession() {
     if (closed) throw new Error('Transport inchis');
 
@@ -137,14 +161,11 @@ export function createBC832Transport({ device, sink, technology }) {
     async open() {
       await ensureSession();
 
-      try {
-        uid = await readBC832Uid(device);
-      } catch (_) {
-        uid = null;
-      }
+      // 0x06 poate insemna doar sesiune RF activa; cardul e confirmat de UID.
+      uid = await readUidUntilValid();
 
       return {
-        id: uid ? uid.map(b => b.toString(16).padStart(2, '0')).join('') : 'bc832',
+        id: uid.map(b => b.toString(16).padStart(2, '0')).join(''),
         uid,
         technology: activeTech,
       };
