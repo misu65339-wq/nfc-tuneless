@@ -93,6 +93,7 @@ const pending=useRef({});
 const isoDepRef=useRef(null);
 const bc832TransportRef=useRef(null);
 const bc832SinkRef=useRef(null);
+const bc832SessionArmedRef=useRef(false);
 const bc832DeviceRef=useRef(null);
 const bc832EventSubRef=useRef(null);
 const bc832DiscSubRef=useRef(null);
@@ -207,6 +208,7 @@ setCardOk(false);
 try{await bc832TransportRef.current?.close();}catch(e){}
 bc832TransportRef.current=null;
 bc832SinkRef.current=null;
+bc832SessionArmedRef.current=false;
 if(wasRelay){
   addLog('❌ Card BC832 removed',C.c4);
   sendToPeer({type:'CARD_STATUS',connected:false});
@@ -278,7 +280,11 @@ const onBc832DeviceReady=useCallback((device)=>{
       if(bc832SinkRef.current)pushBC832Event(bc832SinkRef.current,status.code);
       onBc832EventRef.current?.(status.code);
     },
-    e=>addLog('BC832: '+(e.message||String(e)),C.c4)
+    e=>{
+      const msg=e?.message||String(e);
+      if(/cancelled|disconnected/i.test(msg))return;
+      addLog('BC832: '+msg,C.c4);
+    }
   );
 
   bc832DiscSubRef.current=monitorBC832Disconnection(
@@ -295,7 +301,17 @@ const onBc832DeviceReady=useCallback((device)=>{
 const onBc832Event=useCallback((code)=>{
   if(nfcSourceRef.current!=='external')return;
   if(code===BC832_EVENT.CARD_DETECTED){
-    if(!readerRelay.current&&!connectingCard.current&&nfcSourceRef.current==='external')connectCard();
+    // Firmware emite 0x06 si din LPCD autonom, cu UID vechi.
+    // Pornim citirea doar cand nu avem deja sesiune si suntem pe extern.
+    if(
+      nfcSourceRef.current==='external' &&
+      !readerRelay.current &&
+      !connectingCard.current &&
+      !bc832SessionArmedRef.current &&
+      !bc832TransportRef.current
+    ){
+      connectCard();
+    }
   }else if(
     code===BC832_EVENT.CARD_ABSENT||
     code===BC832_EVENT.LINK_LOST||
@@ -337,6 +353,7 @@ if(nfcSourceRef.current==='external'){
     technology:'auto',
   });
   bc832TransportRef.current=t;
+  bc832SessionArmedRef.current=true;
   const tag=await t.open();
   isoDepRef.current=tag;
   readerRelay.current=true;
