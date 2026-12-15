@@ -93,7 +93,6 @@ const pending=useRef({});
 const isoDepRef=useRef(null);
 const bc832TransportRef=useRef(null);
 const bc832SinkRef=useRef(null);
-const bc832SessionArmedRef=useRef(false);
 const bc832DeviceRef=useRef(null);
 const bc832EventSubRef=useRef(null);
 const bc832DiscSubRef=useRef(null);
@@ -201,16 +200,18 @@ if(keepAliveRef.current)clearInterval(keepAliveRef.current);
 // Disconnect card complet
 const disconnectCard=useCallback(async(fullReset=false)=>{
 if(keepAliveRef.current){clearInterval(keepAliveRef.current);keepAliveRef.current=null;}
-const wasRelay=readerRelay.current&&nfcSourceRef.current==='external';
+// Cardul publicat apartine transportului activ, nu sursei selectate:
+// selectorul schimba nfcSourceRef inainte de a apela disconnectCard().
+const wasExternal=readerRelay.current&&!!bc832TransportRef.current;
+const wasPublished=readerRelay.current;
 readerRelay.current=false;
 isoDepRef.current=null;
 setCardOk(false);
 try{await bc832TransportRef.current?.close();}catch(e){}
 bc832TransportRef.current=null;
 bc832SinkRef.current=null;
-bc832SessionArmedRef.current=false;
-if(wasRelay){
-  addLog('❌ Card BC832 removed',C.c4);
+if(wasPublished){
+  addLog(wasExternal?'❌ Card BC832 removed':'❌ Card removed',C.c4);
   sendToPeer({type:'CARD_STATUS',connected:false});
 }
 try{await NfcManager.cancelTechnologyRequest();}catch(e){}
@@ -315,7 +316,6 @@ const onBc832Event=useCallback((code)=>{
       nfcSourceRef.current==='external' &&
       !readerRelay.current &&
       !connectingCard.current &&
-      !bc832SessionArmedRef.current &&
       !bc832TransportRef.current
     ){
       connectCard();
@@ -367,7 +367,6 @@ if(!bc832DeviceRef.current){
     log: msg => addLog('BC832: ' + msg, C.t2),
   });
   bc832TransportRef.current=t;
-  bc832SessionArmedRef.current=true;
   const tag=await t.open();
   isoDepRef.current=tag;
   readerRelay.current=true;
@@ -379,9 +378,9 @@ if(!bc832DeviceRef.current){
   addLog('✅ Card BC832 ready',C.c3);
   const on={type:'CARD_STATUS',connected:true};
   if(!sendToPeer(on))addLog('⚠️ CARD_STATUS nu a plecat',C.c4);
-  // Fara keepalive APDU: firmware-ul are NFC_INACTIVITY_MS=2s si
-  // NFC_SESSION_MAX_MS=5s. Sesiunea traieste cat timp relay-ul trimite APDU-uri
-  // reale, iar cardul absent vine pe eveniment (0x07/0x0B/0x09).
+    // Fara keepalive APDU. Firmware-ul foloseste 3s pentru descoperire,
+    // 60s de inactivitate a clientului si o sonda de prezenta la 1s.
+    // Cardul absent vine pe eveniment (0x0B), nu prin timeout.
   connectingCard.current=false;
   return;
 }
@@ -645,7 +644,9 @@ const response={type:'APDU_RELAY_RESPONSE',requestId:m.requestId,apdu:respHex};
             saveApduHex('B','A → B',m.requestId,m.apdu);
             addLog(`Card error: ${e.message}`,C.c4);
             await disconnectCard();
-            if(autoRestartRef.current)setTimeout(()=>connectCard(),100);
+            // Repornire automata doar pe antena interna; pe extern
+            // recuperarea vine din evenimentele 0x06 / 0x0B.
+            if(autoRestartRef.current&&nfcSourceRef.current!=='external')setTimeout(()=>connectCard(),100);
           }finally{
             apduBusyRef.current=false;
           }
@@ -841,7 +842,9 @@ saveApduHex('B','A → B',m.requestId,m.apdu);
 addLog(`Card error: ${e.message}`,C.c4);
 await disconnectCard();
 
-if(autoRestartRef.current)setTimeout(()=>connectCard(),100);
+// Repornire automata doar pe antena interna; pe extern
+// recuperarea vine din evenimentele 0x06 / 0x0B.
+if(autoRestartRef.current&&nfcSourceRef.current!=='external')setTimeout(()=>connectCard(),100);
 }finally{
 apduBusyRef.current=false;
 }
@@ -1009,8 +1012,10 @@ return(
     <BC832Diagnostic
       nfcSource={nfcSource}
       onNfcSourceChange={async(v)=>{
-        nfcSourceRef.current=v;
+        // Curatam sursa veche inainte de a schimba adevarul despre sursa,
+        // ca disconnectCard() sa vada cine detine efectiv cardul.
         await disconnectCard(false);
+        nfcSourceRef.current=v;
         setNfcSource(v);
         if(v==='external'){
           ensureBc832Foreground();
@@ -1019,9 +1024,7 @@ return(
             return;
           }
         }
-        setTimeout(()=>{
-          if(nfcSourceRef.current===v)connectCard();
-        },300);
+        connectCard();
       }}
       onClose={()=>setBc832Open(false)}
       onConnectionChange={(v)=>{setBc832Connection(v);if(v!=='Conectat'){stopBc832Monitor();bc832SinkRef.current=null;}}}

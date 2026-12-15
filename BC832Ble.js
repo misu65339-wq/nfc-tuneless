@@ -1,5 +1,5 @@
 import { BleManager } from 'react-native-ble-plx';
-import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 import { toByteArray, fromByteArray } from 'base64-js';
 
 export const BC832_CONFIG = Object.freeze({
@@ -118,14 +118,6 @@ export async function scanBC832() {
 }
 
 export async function connectBC832(deviceId) {
-  const bondModule = NativeModules.Bc832BondModule;
-
-  if (!bondModule?.bond) {
-    throw new Error('Modulul nativ BC832 bonding lipseste');
-  }
-
-  await bondModule.bond(deviceId);
-
   const manager = getBC832BleManager();
 
   try {
@@ -293,13 +285,19 @@ export async function readBC832Stats(device) {
 
 export async function negotiateBC832Mtu(device) {
   if (Platform.OS !== 'android') {
-    return device.mtu;
+    return device.mtu || 23;
   }
 
-  const updatedDevice =
-    await device.requestMTU(BC832_CONFIG.mtu);
+  try {
+    const updatedDevice = await device.requestMTU(BC832_CONFIG.mtu);
 
-  return updatedDevice.mtu;
+    return updatedDevice.mtu || device.mtu || 23;
+  } catch (_) {
+    // Unele telefoane (Android 13+) refuza MTU 247.
+    // STATUS si CONTROL functioneaza si la MTU 23; APDU se fragmenteaza
+    // dupa MTU-ul efectiv, deci conectarea nu trebuie intrerupta aici.
+    return device.mtu || 23;
+  }
 }
 
 export async function verifyBC832Gatt(device) {
@@ -427,8 +425,14 @@ export async function writeBC832Apdu(device, apduBytes) {
     throw new Error('Lungime APDU invalida');
   }
 
-  for (let offset = 0; offset < total; offset += BC832_APDU_CHUNK) {
-    const chunk = apduBytes.slice(offset, offset + BC832_APDU_CHUNK);
+  // MTU - 3 octeti ATT - 4 octeti antet [offset LE][total LE].
+  // La MTU 23 rezulta fragmente de 16 octeti, pe care firmware-ul le
+  // accepta prin acelasi framing, indiferent de lungimea transferului.
+  const mtu = device.mtu || 23;
+  const chunkSize = Math.max(1, Math.min(BC832_APDU_CHUNK, mtu - 7));
+
+  for (let offset = 0; offset < total; offset += chunkSize) {
+    const chunk = apduBytes.slice(offset, offset + chunkSize);
     const frame = new Uint8Array(4 + chunk.length);
 
     frame.set(le16(offset), 0);
