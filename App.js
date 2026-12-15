@@ -277,14 +277,19 @@ const onBc832DeviceReady=useCallback((device)=>{
   bc832EventSubRef.current=monitorBC832Events(
     device,
     status=>{
+      addLog('EVENT 0x'+status.code.toString(16).padStart(2,'0'),C.t2);
       setBc832ReaderStatus(status);
       if(bc832SinkRef.current)pushBC832Event(bc832SinkRef.current,status.code);
       onBc832EventRef.current?.(status.code);
     },
     e=>{
-      const msg=e?.message||String(e);
-      if(/cancelled|disconnected/i.test(msg))return;
-      addLog('BC832: '+msg,C.c4);
+      const msg=(e&&e.message)?e.message:String(e);
+      const benign=/cancelled|disconnected/i.test(msg);
+      if(benign){
+        addLog('EVENT benign: '+msg,C.t2);
+      }else{
+        addLog('EVENT err: '+msg+' ['+(e&&e.errorCode)+'/'+(e&&e.attErrorCode)+']',C.c4);
+      }
     }
   );
 
