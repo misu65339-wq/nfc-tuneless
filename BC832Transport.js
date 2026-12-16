@@ -276,7 +276,6 @@ export function createBC832Transport({ device, sink, technology, log }) {
     }
 
     sessionOpen = true;
-    uid = await readBC832Uid(device);
     try {
       const u1 = await readBC832Uid(device);
       if (u1 && u1.length) uid = u1;
