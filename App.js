@@ -74,7 +74,6 @@ const[bc832Open,setBc832Open]=useState(false);
 const[nfcSource,setNfcSource]=useState('internal');
 const[bc832Connection,setBc832Connection]=useState('Deconectat');
 const[bc832ReaderStatus,setBc832ReaderStatus]=useState(null);
-const bc832CardDetected=nfcSource==='external' && bc832Connection==='Conectat' && bc832ReaderStatus?.code===0x06;
 const dataLogSession=useRef(
   Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)
 );
@@ -121,6 +120,10 @@ const[remoteCardOk,setRemoteCardOk]=useState(false);
 const[hceActive,setHceActive]=useState(false);
 const[nfcOk,setNfcOk]=useState(false);
 const[stats,setStats]=useState({total:0,ok:0,fail:0});
+
+// Indicatorul deriva din sesiunea activa (cardOk), nu din ultima
+// valoare memorata 0x06 care ramanea inghetata dupa ridicarea cardului.
+const bc832CardDetected=nfcSource==="external"&&bc832Connection==="Conectat"&&cardOk;
 
 
 // DATA_LOG_REAL_APDU_V2
@@ -1032,7 +1035,10 @@ return(
         connectCard();
       }}
       onClose={()=>setBc832Open(false)}
-      onConnectionChange={(v)=>{setBc832Connection(v);if(v!=='Conectat'){stopBc832Monitor();bc832SinkRef.current=null;}}}
+      onConnectionChange={(v)=>{setBc832Connection(v);
+      // Oprim monitorul doar la deconectare reala; starile de
+      // progres se termina cu "..." si nu trebuie sa-l distruga.
+      if(v!=="Conectat"&&v.indexOf("...")<0){stopBc832Monitor();bc832SinkRef.current=null;}}}
       onReaderStatusChange={setBc832ReaderStatus}
       onDeviceReady={onBc832DeviceReady}
     />

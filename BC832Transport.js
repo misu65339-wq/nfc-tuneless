@@ -157,47 +157,82 @@ export function createBC832Transport({ device, sink, technology, log }) {
     return status;
   }
 
-  async function startOn(tech) {
-    const status = await readStatus();
+  // Starea decisiva este citita direct din STATUS, nu doar din notificari:
+  // caracteristica EVENT poate fi creata si anulata de stack in bucla.
+  // O stare de esec se accepta doar dupa ce firmware-ul a raportat macar o
+  // data IN_PROGRESS, altfel un 0x07 rezidual de la sesiunea anterioara ar
+  // produce un fals negativ imediat dupa START.
+  async function waitCardState(timeoutMs, label) {
+    const started = Date.now();
+    const deadline = started + timeoutMs;
+    const STALE_GRACE = 800;
+    let last = 0x00;
+    let prev = -1;
+    let sawProgress = false;
 
-    if (
-      status &&
-      (status.code === BC832_EVENT.CARD_DETECTED ||
-       status.code === BC832_EVENT.APDU_READY)
-    ) {
+    while (Date.now() < deadline) {
+      const heard = sink.last;
+      const settled = sawProgress || (Date.now() - started) >= STALE_GRACE;
+
+      if (heard !== null) {
+        last = heard;
+
+        if (heard === BC832_EVENT.IN_PROGRESS) sawProgress = true;
+        if (CARD_STATES.includes(heard)) return heard;
+        if (settled && FAILURE_STATES.includes(heard)) return heard;
+      }
+
+      const status = await readStatus();
+
+      if (status) {
+        last = status.code;
+
+        if (status.code === BC832_EVENT.IN_PROGRESS) sawProgress = true;
+        if (CARD_STATES.includes(status.code)) return status.code;
+
+        if ((sawProgress || (Date.now() - started) >= STALE_GRACE) &&
+            FAILURE_STATES.includes(status.code)) {
+          return status.code;
+        }
+
+        if (status.code !== prev) {
+          prev = status.code;
+          trace(label + ': stare 0x' + status.code.toString(16));
+        }
+      }
+
+      await sleep(Math.max(POLL_MS, 200));
+    }
+
+    return last;
+
+  }
+
+  async function startOn(tech) {
+    await ensureReader();
+
+    const initial = await readStatus();
+
+    // Doar 0x10 inseamna sesiune reala condusa de firmware. Un 0x06 din
+    // LPCD autonom nu are scan_request ACTIV, deci cere START explicit.
+    if (initial && initial.code === BC832_EVENT.APDU_READY) {
       activeTech = tech;
       sessionOpen = true;
-      trace('card deja prezent (0x' + status.code.toString(16) + ')');
+      trace('sesiune APDU deja activa (0x10)');
       return true;
     }
 
-    // Firmware trimite 0x10 la ~50-200ms dupa START. Asteptarea trebuie
-    // instalata INAINTE de scriere, altfel evenimentul e pierdut.
     sink.last = null;
-
-    const wanted = [...CARD_STATES, ...FAILURE_STATES];
-    const waiter = waitForEvent(
-      sink,
-      wanted,
-      READY_TIMEOUT,
-      'CARD pe NFC-' + tech
-    );
-    waiter.catch(() => {});
 
     try {
       await startBC832Session(device, tech);
       trace('START ' + tech);
     } catch (e) {
       trace('START esuat: ' + (e.message || e));
-      await waiter.catch(() => null);
       return false;
     }
 
-    let code = sink.last;
-
-    if (!wanted.includes(code)) {
-      code = await waiter;
-    }
+    const code = await waitCardState(READY_TIMEOUT, 'NFC-' + tech);
 
     if (CARD_STATES.includes(code)) {
       activeTech = tech;
@@ -206,7 +241,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
       return true;
     }
 
-    trace('NFC-' + tech + ' fara card (0x' + (code ?? 0).toString(16) + ')');
+    trace('NFC-' + tech + ' fara card (0x' + code.toString(16) + ')');
     return false;
   }
 
@@ -253,62 +288,86 @@ export function createBC832Transport({ device, sink, technology, log }) {
       return sessionOpen && !closed;
     },
 
-    async transceive(bytes) {
-      const apdu = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+      async transceive(bytes) {
+        const apdu = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
 
-      if (closed) throw new Error('Transport inchis');
-      if (!sessionOpen) throw new Error('Sesiune BC832 inchisa');
+        if (closed) throw new Error('Transport inchis');
+        if (!sessionOpen) throw new Error('Sesiune BC832 inchisa');
 
-      // Firmware-ul asteapta APDU doar in starea APDU_READY. Dupa un raspuns
-      // confirmat prin ACK revine singur in APDU_READY.
-      if (sink.last !== BC832_EVENT.APDU_READY) {
-        const state = await readBC832ApduInfo(device).catch(() => null);
-        void state;
+        // Caracteristica EVENT poate lipsi sau fi anulata de stack, deci
+        // starea se urmareste prin citiri STATUS cu pas scurt.
+        const pollStatus = async (want, budgetMs, label) => {
+          const limit = Date.now() + budgetMs;
+          let seen = null;
+          let printed = -1;
 
-        if (sink.last !== BC832_EVENT.APDU_READY) {
-          try {
-            await waitForEvent(
-              sink,
-              [BC832_EVENT.APDU_READY],
-              READY_TIMEOUT,
-              'APDU_READY'
-            );
-          } catch (_) {
-            if (closed) throw new Error('Transport inchis');
-            throw new Error('BC832 nu e pregatit pentru APDU');
+          while (Date.now() < limit) {
+            const st = await readStatus();
+
+            if (st) {
+              seen = st.code;
+
+              if (want.includes(st.code)) return st.code;
+
+              if (st.code !== printed) {
+                printed = st.code;
+                trace(label + ': stare 0x' + st.code.toString(16));
+              }
+            }
+
+            await sleep(Math.max(POLL_MS, 120));
           }
+
+          return seen;
+        };
+
+        const ready = await pollStatus(
+          [BC832_EVENT.APDU_READY],
+          READY_TIMEOUT,
+          'APDU_READY'
+        );
+
+        if (ready !== BC832_EVENT.APDU_READY) {
+          throw new Error('BC832 nu e pregatit pentru APDU (0x' +
+            (ready ?? 0).toString(16) + ')');
         }
-      }
 
-      const pending = waitForEvent(
-        sink,
-        [BC832_EVENT.APDU_RESPONSE, BC832_EVENT.LINK_LOST, BC832_EVENT.CANCELLED],
-        RESPONSE_TIMEOUT,
-        'APDU_RESPONSE'
-      );
+        trace('TX ' + apdu.length + 'B ' +
+          Array.from(apdu).map(b => b.toString(16).padStart(2, '0')).join(''));
 
-      trace('TX ' + apdu.length + 'B ' +
-        Array.from(apdu).map(b => b.toString(16).padStart(2, '0')).join(''));
+        await writeBC832Apdu(device, apdu);
 
-      await writeBC832Apdu(device, apdu);
-      await pending;
+        const outcome = await pollStatus(
+          [BC832_EVENT.APDU_RESPONSE, BC832_EVENT.LINK_LOST, BC832_EVENT.CANCELLED],
+          RESPONSE_TIMEOUT,
+          'APDU_RESPONSE'
+        );
 
-      const total = await readBC832ApduInfo(device);
+        if (outcome === BC832_EVENT.LINK_LOST || outcome === BC832_EVENT.CANCELLED) {
+          throw new Error('Legatura NFC pierduta (0x' + outcome.toString(16) + ')');
+        }
 
-      if (!total) {
-        throw new Error('Raspuns APDU gol');
-      }
+        if (outcome !== BC832_EVENT.APDU_RESPONSE) {
+          throw new Error('Niciun raspuns APDU (0x' +
+            (outcome ?? 0).toString(16) + ')');
+        }
 
-      const response = await readBC832ApduResponse(device, total);
+        const total = await readBC832ApduInfo(device);
 
-      trace('RX ' + response.length + 'B ' +
-        Array.from(response).map(b => b.toString(16).padStart(2, '0')).join(''));
+        if (!total) {
+          throw new Error('Raspuns APDU gol');
+        }
 
-      await ackBC832Apdu(device);
-      sink.last = BC832_EVENT.APDU_READY;
+        const response = await readBC832ApduResponse(device, total);
 
-      return response;
-    },
+        trace('RX ' + response.length + 'B ' +
+          Array.from(response).map(b => b.toString(16).padStart(2, '0')).join(''));
+
+        await ackBC832Apdu(device);
+        sink.last = BC832_EVENT.APDU_READY;
+
+        return response;
+      },
 
     async close({ orderly = true } = {}) {
       if (closed) return;
