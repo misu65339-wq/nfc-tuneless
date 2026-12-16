@@ -315,6 +315,34 @@ const onBc832DeviceReady=useCallback((device)=>{
 },[addLog]);
 
 
+// Sesiunea externa trebuie sa traiasca pana la terminarea schimbului APDU.
+// Un 0x13/0x12 din firmware se repara in fundal, fara sa declaram cardul
+// scos: cardOk ramane true, iar telefonul A nu primeste CARD_STATUS:false.
+const rearmExternal=useCallback(async()=>{
+if(nfcSourceRef.current!=='external')return;
+const dev=bc832DeviceRef.current;
+if(!dev)return;
+try{await bc832TransportRef.current?.close();}catch(e){}
+bc832TransportRef.current=null;
+if(!bc832SinkRef.current)bc832SinkRef.current=createBC832Sink();
+const t=createBC832Transport({
+  device:dev,
+  sink:bc832SinkRef.current,
+  technology:'auto',
+  log: msg => addLog('BC832: ' + msg, C.t2),
+});
+bc832TransportRef.current=t;
+try{
+  const tag=await t.open();
+  if(bc832TransportRef.current!==t)return;
+  isoDepRef.current=tag;
+  readerRelay.current=true;
+  setCardOk(true);
+}catch(e){
+  addLog('BC832 rearm: '+(e.message||e),C.t3);
+}
+},[addLog]);
+
 const onBc832Event=useCallback((code)=>{
   if(nfcSourceRef.current!=='external')return;
   if(code===BC832_EVENT.CARD_DETECTED){
@@ -338,12 +366,11 @@ const onBc832Event=useCallback((code)=>{
     code===BC832_EVENT.CLIENT_TIMEOUT||
     code===BC832_EVENT.APDU_SESSION_DONE
   ){
-    // Firmware a inchis sesiunea (5s / 2s inactivitate) sau clientul a
-    // finalizat. Cardul poate fi inca prezent: redeschidem sesiunea.
-    if(readerRelay.current&&!connectingCard.current){
-      try{bc832TransportRef.current?.close();}catch(e){}
-      bc832TransportRef.current=null;
-      connectCard();
+    // Sesiunea NU se declara terminata cat timp cardul e in camp: un 0x13
+    // sau 0x12 inseamna doar ca firmware-ul si-a reinnoit fereastra interna.
+    // Rearmam transportul in fundal, pastrand cardOk si CARD_STATUS true.
+    if(readerRelay.current&&!connectingCard.current&&!apduBusyRef.current){
+      rearmExternal();
     }
   }
 },[]);
