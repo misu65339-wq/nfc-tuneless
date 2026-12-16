@@ -178,7 +178,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
         last = heard;
 
         if (heard === BC832_EVENT.IN_PROGRESS) sawProgress = true;
-        if (CARD_STATES.includes(heard)) return heard;
+        if (heard === BC832_EVENT.APDU_READY) return heard;
         if (settled && FAILURE_STATES.includes(heard)) return heard;
       }
 
@@ -188,7 +188,9 @@ export function createBC832Transport({ device, sink, technology, log }) {
         last = status.code;
 
         if (status.code === BC832_EVENT.IN_PROGRESS) sawProgress = true;
-        if (CARD_STATES.includes(status.code)) return status.code;
+        // Doar APDU_READY (0x10) dovedeste o sesiune ISO-DEP activa.
+        // 0x06 vine si din LPCD autonom, cu UID vechi, deci nu e suficient.
+        if (status.code === BC832_EVENT.APDU_READY) return status.code;
 
         if ((sawProgress || (Date.now() - started) >= STALE_GRACE) &&
             FAILURE_STATES.includes(status.code)) {
@@ -234,7 +236,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
 
     const code = await waitCardState(READY_TIMEOUT, 'NFC-' + tech);
 
-    if (CARD_STATES.includes(code)) {
+    if (code === BC832_EVENT.APDU_READY) {
       activeTech = tech;
       sessionOpen = true;
       trace('card pe NFC-' + tech + ' (0x' + code.toString(16) + ')');
