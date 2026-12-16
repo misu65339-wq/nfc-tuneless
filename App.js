@@ -250,7 +250,7 @@ const pushCardState=useCallback(()=>{
   const tag=isoDepRef.current;
   if(!tag||!readerRelay.current)return;
   const send=(o)=>sendToPeer(o);
-  if(tag.uid){
+  if(tag.uid&&tag.uid.length){
     send({type:'NFC_TAG_READ',uid:tag.id,techTypes:['Nfc'+tag.technology],tagRaw:{id:tag.id,technology:tag.technology}});
   }
   send({type:'CARD_STATUS',connected:true});
@@ -379,9 +379,11 @@ if(!bc832DeviceRef.current){
   isoDepRef.current=tag;
   readerRelay.current=true;
   setCardOk(true);
-  if(tag.uid){
+  if(tag.uid&&tag.uid.length){
     const tagMsg={type:'NFC_TAG_READ',uid:tag.id,techTypes:['Nfc'+tag.technology],tagRaw:{id:tag.id,technology:tag.technology}};
     if(!sendToPeer(tagMsg))addLog('⚠️ A nu e conectat',C.c4);
+  }else{
+    addLog('UID indisponibil pe GATT, continui fara el',C.t2);
   }
   addLog('✅ Card BC832 ready',C.c3);
   const on={type:'CARD_STATUS',connected:true};

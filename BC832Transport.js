@@ -249,6 +249,13 @@ export function createBC832Transport({ device, sink, technology, log }) {
     if (closed) throw new Error('Transport inchis');
     if (sessionOpen) return;
 
+    // Firmware poate goli …835 la START si sa-l repopuleze abia dupa
+    // terminarea sesiunii APPLICATION, deci UID-ul este tratat ca optional.
+    let preUid = null;
+    try {
+      const u0 = await readBC832Uid(device);
+      if (u0 && u0.length) preUid = u0;
+    } catch (_) {}
     await ensureReader();
 
     if (technology && technology !== 'auto') {
@@ -270,7 +277,16 @@ export function createBC832Transport({ device, sink, technology, log }) {
 
     sessionOpen = true;
     uid = await readBC832Uid(device);
-    trace('UID ' + Array.from(uid).map(b => b.toString(16).padStart(2, '0')).join(''));
+    try {
+      const u1 = await readBC832Uid(device);
+      if (u1 && u1.length) uid = u1;
+    } catch (_) {}
+
+    if (!uid || !uid.length) uid = preUid || new Uint8Array(0);
+
+    trace(uid.length
+      ? 'UID ' + Array.from(uid).map(b => b.toString(16).padStart(2, '0')).join('')
+      : 'UID indisponibil pe GATT, continui fara el');
   }
 
   return {
