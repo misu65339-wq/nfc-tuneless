@@ -322,7 +322,14 @@ export function createBC832Transport({ device, sink, technology, log }) {
               }
             }
 
-            await sleep(POLL_MS);
+            // Punte instant: astepta EVENIMENTUL modului in fereastra POLL_MS.
+            // Sondajul STATUS ramane doar plasa de siguranta intre ferestre.
+            const heardEv =
+              await waitForEvent(sink, want, POLL_MS, label).catch(() => null);
+
+            if (heardEv !== null && want.includes(heardEv)) {
+              return heardEv;
+            }
           }
 
           return seen;
