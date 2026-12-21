@@ -203,7 +203,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
         }
       }
 
-      await sleep(Math.max(POLL_MS, 200));
+      await sleep(POLL_MS);
     }
 
     return last;
@@ -211,9 +211,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
   }
 
   async function startOn(tech) {
-    await ensureReader();
-
-    const initial = await readStatus();
+    const initial = await ensureReader();
 
     // Doar 0x10 inseamna sesiune reala condusa de firmware. Un 0x06 din
     // LPCD autonom nu are scan_request ACTIV, deci cere START explicit.
@@ -251,14 +249,6 @@ export function createBC832Transport({ device, sink, technology, log }) {
     if (closed) throw new Error('Transport inchis');
     if (sessionOpen) return;
 
-    // Firmware poate goli …835 la START si sa-l repopuleze abia dupa
-    // terminarea sesiunii APPLICATION, deci UID-ul este tratat ca optional.
-    let preUid = null;
-    try {
-      const u0 = await readBC832Uid(device);
-      if (u0 && u0.length) preUid = u0;
-    } catch (_) {}
-    await ensureReader();
 
     if (technology && technology !== 'auto') {
       const found = await startOn(technology);
@@ -283,7 +273,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
       if (u1 && u1.length) uid = u1;
     } catch (_) {}
 
-    if (!uid || !uid.length) uid = preUid || new Uint8Array(0);
+    if (!uid || !uid.length) uid = new Uint8Array(0);
 
     trace(uid.length
       ? 'UID ' + Array.from(uid).map(b => b.toString(16).padStart(2, '0')).join('')
@@ -332,7 +322,7 @@ export function createBC832Transport({ device, sink, technology, log }) {
               }
             }
 
-            await sleep(Math.max(POLL_MS, 120));
+            await sleep(POLL_MS);
           }
 
           return seen;
