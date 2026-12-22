@@ -280,8 +280,7 @@ const onBc832DeviceReady=useCallback((device)=>{
   bc832EventSubRef.current=monitorBC832Events(
     device,
     status=>{
-      addLog('EVENT 0x'+status.code.toString(16).padStart(2,'0'),C.t2);
-      setBc832ReaderStatus(status);
+            setBc832ReaderStatus(status);
       if(bc832SinkRef.current)pushBC832Event(bc832SinkRef.current,status.code);
       onBc832EventRef.current?.(status.code);
     },
@@ -329,7 +328,7 @@ const t=createBC832Transport({
   device:dev,
   sink:bc832SinkRef.current,
   technology:'auto',
-  log: msg => addLog('BC832: ' + msg, C.t2),
+  log: () => {},
 });
 bc832TransportRef.current=t;
 try{
@@ -384,12 +383,10 @@ connectingCard.current=true;
 try{
 // Reset complet inainte de orice
 await disconnectCard(false);
-addLog('Hold card near phone',C.t2);
 
 // Sursa externa: transport BLE catre BC832
 if(nfcSourceRef.current==='external'){
-  addLog('BC832: deschid sesiune',C.t2);
-if(!bc832DeviceRef.current){
+  if(!bc832DeviceRef.current){
   addLog('BC832 neconectat: conecteaza Bluetooth',C.c4);
   connectingCard.current=false;
   return;
@@ -399,7 +396,7 @@ if(!bc832DeviceRef.current){
     device:bc832DeviceRef.current,
     sink:bc832SinkRef.current,
     technology:'auto',
-    log: msg => addLog('BC832: ' + msg, C.t2),
+    log: () => {},
   });
   bc832TransportRef.current=t;
   const tag=await t.open();

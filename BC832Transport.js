@@ -346,8 +346,6 @@ export function createBC832Transport({ device, sink, technology, log }) {
             (ready ?? 0).toString(16) + ')');
         }
 
-        trace('TX ' + apdu.length + 'B ' +
-          Array.from(apdu).map(b => b.toString(16).padStart(2, '0')).join(''));
 
         await writeBC832Apdu(device, apdu);
 
@@ -374,8 +372,6 @@ export function createBC832Transport({ device, sink, technology, log }) {
 
         const response = await readBC832ApduResponse(device, total);
 
-        trace('RX ' + response.length + 'B ' +
-          Array.from(response).map(b => b.toString(16).padStart(2, '0')).join(''));
 
         await ackBC832Apdu(device);
         sink.last = BC832_EVENT.APDU_READY;
