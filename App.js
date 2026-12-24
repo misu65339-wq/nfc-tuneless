@@ -303,13 +303,9 @@ const onBc832DeviceReady=useCallback((device)=>{
       bc832DeviceRef.current=null;
     }
   );
-    if(nfcSourceRef.current==='external'){
-      setTimeout(()=>{
-        if(nfcSourceRef.current==='external'&&
-           bc832DeviceRef.current===device&&!readerRelay.current){
-          connectCard();
-        }
-      },500);
+    if(nfcSourceRef.current==='external'&&
+       bc832DeviceRef.current===device&&!readerRelay.current){
+      connectCard();
     }
 },[addLog]);
 
